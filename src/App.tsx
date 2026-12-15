@@ -1,0 +1,639 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CATALOG_ITEMS } from './data/catalog';
+import { HOUSE_TEMPLATES } from './data/templates';
+import {
+  CameraPreset,
+  ComponentModelMap,
+  ComponentType,
+  CustomModelConfig,
+  HousePart,
+  HouseTemplate,
+  SectionState,
+} from './types/model';
+import { computeSmartDropPosition } from './three/snapUtils';
+import { ShapePalette } from './components/ShapePalette';
+import { InspectorPanel } from './components/InspectorPanel';
+import { RoofMode, Viewport3D, Viewport3DHandle } from './components/Viewport3D';
+import { CameraSectionBar } from './components/CameraSectionBar';
+import { SplineLibraryModal } from './components/SplineLibraryModal';
+import {
+  Box,
+  Camera,
+  FolderOpen,
+  Grid,
+  Hammer,
+  Magnet,
+  MonitorPlay,
+  Pencil,
+  Save,
+  Sparkles,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
+
+const STORAGE_KEY = 'moc3d_nhago_autosave_v1';
+const SPLINE_MODELS_KEY = 'moc3d_spline_models_v1';
+
+let idCounter = 1;
+function makeId(): string {
+  idCounter += 1;
+  return `part_${Date.now()}_${idCounter}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function instantiateTemplate(tpl: HouseTemplate): HousePart[] {
+  return tpl.parts.map((p) => ({
+    ...p,
+    position: { ...p.position },
+    size: { ...p.size },
+    id: makeId(),
+  }));
+}
+
+export function App() {
+  const [parts, setParts] = useState<HousePart[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return instantiateTemplate(HOUSE_TEMPLATES[0]);
+  });
+
+  const [history, setHistory] = useState<HousePart[][]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [roofMode, setRoofMode] = useState<RoofMode>('normal');
+  const [section, setSection] = useState<SectionState>({
+    mode: 'none',
+    value: 2.3,
+    inverted: false,
+  });
+  const [gridStep, setGridStep] = useState<number>(0.2);
+  const [showGrid, setShowGrid] = useState<boolean>(true);
+  const [presentationMode, setPresentationMode] = useState<boolean>(false);
+  const [splineModalOpen, setSplineModalOpen] = useState<boolean>(false);
+  const [componentModels, setComponentModels] = useState<ComponentModelMap>(
+    () => {
+      try {
+        const raw = localStorage.getItem(SPLINE_MODELS_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {
+        // ignore
+      }
+      return {};
+    }
+  );
+  const [toast, setToast] = useState<string | null>(null);
+
+  const viewportRef = useRef<Viewport3DHandle>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  }, []);
+
+  // Auto-save parts & Spline component models
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(parts));
+    } catch {
+      // ignore
+    }
+  }, [parts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SPLINE_MODELS_KEY, JSON.stringify(componentModels));
+    } catch {
+      // ignore
+    }
+  }, [componentModels]);
+
+  const handleSetComponentModel = useCallback(
+    (type: ComponentType, cfg: CustomModelConfig | null) => {
+      setComponentModels((prev) => {
+        const next = { ...prev };
+        if (cfg) {
+          next[type] = cfg;
+        } else {
+          delete next[type];
+        }
+        return next;
+      });
+      showToast(
+        cfg
+          ? 'Đã gắn model Spline mới cho loại khối này!'
+          : 'Đã khôi phục về model 3D mặc định.'
+      );
+    },
+    [showToast]
+  );
+
+  const pushHistory = useCallback((snapshot: HousePart[]) => {
+    setHistory((prev) => [...prev.slice(-24), snapshot]);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setHistory((prev) => {
+      if (prev.length === 0) {
+        showToast('Không còn bước nào để hoàn tác');
+        return prev;
+      }
+      const last = prev[prev.length - 1];
+      setParts(last);
+      setSelectedId(null);
+      return prev.slice(0, -1);
+    });
+  }, [showToast]);
+
+  const addPartAt = useCallback(
+    (type: ComponentType, worldX = 0, worldZ = 0) => {
+      const item = CATALOG_ITEMS.find((c) => c.type === type);
+      if (!item) return;
+
+      setParts((prev) => {
+        pushHistory(prev);
+        const pos = computeSmartDropPosition(
+          item,
+          worldX,
+          worldZ,
+          prev,
+          gridStep
+        );
+        const newPart: HousePart = {
+          id: makeId(),
+          type: item.type,
+          name: item.label,
+          material: item.defaultMaterial,
+          position: pos,
+          size: { ...item.defaultSize },
+          rotationY: 0,
+          isRoof: item.isRoof,
+        };
+        setSelectedId(newPart.id);
+        return [...prev, newPart];
+      });
+      showToast(`Đã thêm "${item.label}" — kéo trên hình 3D để chỉnh vị trí`);
+    },
+    [gridStep, pushHistory, showToast]
+  );
+
+  const handleMovePart = useCallback((id: string, x: number, z: number) => {
+    setParts((prev) =>
+      prev.map((p) =>
+        p.id === id ? { ...p, position: { ...p.position, x, z } } : p
+      )
+    );
+  }, []);
+
+  const handleUpdatePart = useCallback(
+    (id: string, patch: Partial<HousePart>) => {
+      setParts((prev) => {
+        pushHistory(prev);
+        return prev.map((p) => (p.id === id ? { ...p, ...patch } : p));
+      });
+    },
+    [pushHistory]
+  );
+
+  const handleDeletePart = useCallback(
+    (id: string) => {
+      setParts((prev) => {
+        pushHistory(prev);
+        return prev.filter((p) => p.id !== id);
+      });
+      setSelectedId((cur) => (cur === id ? null : cur));
+    },
+    [pushHistory]
+  );
+
+  const handleDuplicatePart = useCallback(
+    (id: string) => {
+      setParts((prev) => {
+        const src = prev.find((p) => p.id === id);
+        if (!src) return prev;
+        pushHistory(prev);
+        const clone: HousePart = {
+          ...src,
+          id: makeId(),
+          name: `${src.name} (bản sao)`,
+          position: {
+            x: Math.round((src.position.x + 0.6) * 100) / 100,
+            y: src.position.y,
+            z: Math.round((src.position.z + 0.6) * 100) / 100,
+          },
+          size: { ...src.size },
+        };
+        setSelectedId(clone.id);
+        return [...prev, clone];
+      });
+    },
+    [pushHistory]
+  );
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT';
+      if (isInput) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
+
+      if (!selectedId || presentationMode) return;
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        handleDeletePart(selectedId);
+      } else if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        const cur = parts.find((p) => p.id === selectedId);
+        if (cur) {
+          handleUpdatePart(selectedId, {
+            rotationY: (cur.rotationY + 90) % 360,
+          });
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        handleDuplicatePart(selectedId);
+      } else if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+      ) {
+        e.preventDefault();
+        const cur = parts.find((p) => p.id === selectedId);
+        if (!cur || cur.locked) return;
+        const step = 0.2;
+        const dx =
+          e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+        const dz =
+          e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+        handleMovePart(
+          selectedId,
+          Math.round((cur.position.x + dx) * 100) / 100,
+          Math.round((cur.position.z + dz) * 100) / 100
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    selectedId,
+    parts,
+    presentationMode,
+    handleUndo,
+    handleDeletePart,
+    handleUpdatePart,
+    handleDuplicatePart,
+    handleMovePart,
+  ]);
+
+  const handleLoadTemplate = (tplId: string) => {
+    if (!tplId) return;
+    if (tplId === 'empty') {
+      pushHistory(parts);
+      setParts([]);
+      setSelectedId(null);
+      setRoofMode('normal');
+      showToast('Đã tạo mặt bằng trống để tự lắp ghép từ đầu');
+      return;
+    }
+    const tpl = HOUSE_TEMPLATES.find((t) => t.id === tplId);
+    if (!tpl) return;
+    pushHistory(parts);
+    setParts(instantiateTemplate(tpl));
+    setSelectedId(null);
+    setRoofMode('normal');
+    setSection({ mode: 'none', value: 2.3, inverted: false });
+    viewportRef.current?.setCameraPreset('iso');
+    showToast(`Đã mở mẫu: ${tpl.name}`);
+  };
+
+  const handleSaveFile = () => {
+    const data = JSON.stringify({ version: 1, parts }, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mo-hinh-nha-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Đã lưu file thiết kế (.json)');
+  };
+
+  const handleOpenFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        const loaded: HousePart[] = Array.isArray(parsed)
+          ? parsed
+          : parsed.parts;
+        if (!Array.isArray(loaded)) throw new Error('Invalid format');
+        pushHistory(parts);
+        setParts(loaded);
+        setSelectedId(null);
+        viewportRef.current?.setCameraPreset('iso');
+        showToast(`Đã mở file: ${file.name}`);
+      } catch {
+        showToast('File không hợp lệ! Vui lòng chọn đúng file .json đã lưu.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleCaptureImage = () => {
+    const dataUrl = viewportRef.current?.captureSnapshot();
+    if (!dataUrl) return;
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `demo-nha-3d-${new Date().toISOString().slice(0, 10)}.png`;
+    a.click();
+    showToast('Đã chụp ảnh 3D (.png) để gửi cho chủ nhà!');
+  };
+
+  const selectedPart = parts.find((p) => p.id === selectedId) ?? null;
+
+  return (
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-100">
+      {/* Top Toolbar */}
+      <header className="h-14 shrink-0 bg-slate-900 text-white px-3 flex items-center justify-between gap-2 border-b border-slate-800 z-30">
+        {/* Brand */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center shadow">
+            <Hammer className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="font-bold text-sm leading-tight tracking-tight flex items-center gap-1.5">
+              Mộc3D
+              <span className="hidden lg:inline-block text-[10px] font-semibold bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">
+                Nhà Gỗ
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-400 leading-tight hidden 2xl:block">
+              Kéo thả lắp ghép trực quan cho thợ mộc
+            </div>
+          </div>
+        </div>
+
+        {/* Center Actions */}
+        <div className="flex items-center gap-1 py-1 whitespace-nowrap min-w-0">
+          {!presentationMode && (
+            <>
+              {/* Templates */}
+              <div className="flex items-center gap-1 bg-slate-800 rounded-lg px-2 py-1 border border-slate-700 shrink-0">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    handleLoadTemplate(e.target.value);
+                    e.target.value = '';
+                  }}
+                  className="bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer max-w-[115px]"
+                >
+                  <option value="" disabled className="text-slate-900">
+                    Nhà mẫu / Làm mới...
+                  </option>
+                  {HOUSE_TEMPLATES.map((t) => (
+                    <option key={t.id} value={t.id} className="text-slate-900">
+                      {t.name}
+                    </option>
+                  ))}
+                  <option value="empty" className="text-red-700 font-semibold">
+                    + Mặt bằng trống (tự ghép từ đầu)
+                  </option>
+                </select>
+              </div>
+
+              {/* Snap grid */}
+              <div className="hidden md:flex items-center gap-1 bg-slate-800 rounded-lg px-2 py-1 border border-slate-700 shrink-0">
+                <Magnet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <select
+                  value={gridStep}
+                  onChange={(e) => setGridStep(parseFloat(e.target.value))}
+                  className="bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer"
+                  title="Độ nhạy bắt lưới khi kéo"
+                >
+                  <option value={0.2} className="text-slate-900">
+                    Lưới 0.2m
+                  </option>
+                  <option value={0.5} className="text-slate-900">
+                    Lưới 0.5m
+                  </option>
+                  <option value={0.05} className="text-slate-900">
+                    Mịn 5cm
+                  </option>
+                </select>
+              </div>
+
+              <button
+                onClick={() => setShowGrid((v) => !v)}
+                className={`hidden md:flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border transition shrink-0 whitespace-nowrap ${
+                  showGrid
+                    ? 'bg-slate-800 border-slate-600 text-slate-100'
+                    : 'bg-slate-900 border-slate-800 text-slate-400'
+                }`}
+                title="Bật / Tắt lưới ô vuông trên nền"
+              >
+                <Grid className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">Lưới</span>
+              </button>
+
+              <button
+                onClick={() => setSplineModalOpen(true)}
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white transition shrink-0 whitespace-nowrap"
+                title="Gắn model riêng từ app.spline.design cho từng loại cột, xà, mái, nội thất..."
+              >
+                <Box className="w-3.5 h-3.5" />
+                <span>Model Spline</span>
+                {Object.keys(componentModels).length > 0 && (
+                  <span className="ml-0.5 bg-white text-violet-700 text-[10px] px-1.5 rounded-full font-bold">
+                    {Object.keys(componentModels).length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={handleUndo}
+                disabled={history.length === 0}
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 transition shrink-0 whitespace-nowrap"
+                title="Hoàn tác bước vừa làm (Ctrl+Z)"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span className="hidden 2xl:inline">Hoàn tác</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  if (parts.length === 0) return;
+                  pushHistory(parts);
+                  setParts([]);
+                  setSelectedId(null);
+                  showToast('Đã xóa hết để làm mô hình mới');
+                }}
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-red-900/70 border border-slate-700 text-red-300 transition shrink-0 whitespace-nowrap"
+                title="Xóa hết mặt bằng"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span className="hidden 2xl:inline">Xóa hết</span>
+              </button>
+            </>
+          )}
+
+          {/* Save / Load / Snapshot */}
+          <button
+            onClick={handleSaveFile}
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 transition shrink-0 whitespace-nowrap"
+            title="Lưu mô hình thành file trên máy"
+          >
+            <Save className="w-3.5 h-3.5 text-sky-400" />
+            <span className="hidden 2xl:inline">Lưu file</span>
+          </button>
+
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 transition shrink-0 whitespace-nowrap"
+            title="Mở file đã lưu (.json)"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-amber-300" />
+            <span className="hidden 2xl:inline">Mở file</span>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json"
+            onChange={handleOpenFile}
+            className="hidden"
+          />
+
+          <button
+            onClick={handleCaptureImage}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition shrink-0 whitespace-nowrap"
+            title="Chụp ảnh góc nhìn hiện tại gửi cho chủ nhà"
+          >
+            <Camera className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Chụp ảnh</span>
+          </button>
+        </div>
+
+        {/* Homeowner Presentation Mode toggle */}
+        <button
+          onClick={() => {
+            setPresentationMode((v) => !v);
+            setSelectedId(null);
+          }}
+          className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition shadow ${
+            presentationMode
+              ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+              : 'bg-blue-600 text-white hover:bg-blue-500'
+          }`}
+        >
+          {presentationMode ? (
+            <>
+              <Pencil className="w-3.5 h-3.5" />
+              Quay lại Lắp ghép
+            </>
+          ) : (
+            <>
+              <MonitorPlay className="w-3.5 h-3.5" />
+              Xem với Chủ nhà
+            </>
+          )}
+        </button>
+      </header>
+
+      {/* Main workspace */}
+      <div className="flex-1 flex min-h-0 relative">
+        {!presentationMode && (
+          <ShapePalette
+            componentModels={componentModels}
+            onAddPart={(type) => addPartAt(type, 0, 0)}
+          />
+        )}
+
+        {/* 3D Canvas Area */}
+        <main className="flex-1 relative min-w-0 h-full">
+          <Viewport3D
+            ref={viewportRef}
+            parts={parts}
+            componentModels={componentModels}
+            selectedId={selectedId}
+            roofMode={roofMode}
+            section={section}
+            gridStep={gridStep}
+            showGrid={showGrid}
+            presentationMode={presentationMode}
+            onSelectPart={setSelectedId}
+            onMovePart={handleMovePart}
+            onDropNewPart={addPartAt}
+          />
+
+          {/* Top-left subtle hint or toast (never overlapping) */}
+          <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 z-10 flex justify-center">
+            {toast ? (
+              <div className="bg-slate-900/95 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl shadow-lg">
+                {toast}
+              </div>
+            ) : presentationMode ? (
+              <div className="bg-blue-900/85 text-white text-xs px-3 py-1.5 rounded-xl shadow backdrop-blur">
+                <strong>Chế độ Trình bày Chủ nhà:</strong> Kéo chuột trái để xoay 3D • Cuộn để Zoom • Dùng thanh bên dưới để <em>Nhấc mái / Cắt mặt</em>.
+              </div>
+            ) : (
+              <div className="bg-white/85 text-slate-700 text-[11px] px-2.5 py-1 rounded-lg shadow-sm border border-slate-200/80 backdrop-blur truncate max-w-full">
+                Trái: <strong>Xoay 3D</strong> • Cuộn: <strong>Zoom</strong> • Phải: <strong>Dịch</strong> • Chọn khối rồi kéo: <strong>Dời</strong>
+              </div>
+            )}
+          </div>
+
+          <CameraSectionBar
+            roofMode={roofMode}
+            onChangeRoofMode={setRoofMode}
+            section={section}
+            onChangeSection={setSection}
+            onSelectCamera={(preset: CameraPreset) =>
+              viewportRef.current?.setCameraPreset(preset)
+            }
+            onZoom={(factor) => viewportRef.current?.zoomBy(factor)}
+          />
+        </main>
+
+        {!presentationMode && (
+          <InspectorPanel
+            parts={parts}
+            selectedPart={selectedPart}
+            componentModels={componentModels}
+            onOpenSplineModal={() => setSplineModalOpen(true)}
+            onUpdatePart={handleUpdatePart}
+            onDeletePart={handleDeletePart}
+            onDuplicatePart={handleDuplicatePart}
+            onSelectPart={setSelectedId}
+          />
+        )}
+      </div>
+
+      <SplineLibraryModal
+        isOpen={splineModalOpen}
+        componentModels={componentModels}
+        onClose={() => setSplineModalOpen(false)}
+        onSetComponentModel={handleSetComponentModel}
+      />
+    </div>
+  );
+}
+
+export default App;
