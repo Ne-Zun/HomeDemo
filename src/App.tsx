@@ -12,6 +12,8 @@ import {
 } from './types/model';
 import { computeSmartDropPosition } from './three/snapUtils';
 import { ShapePalette } from './components/ShapePalette';
+import { Assistant } from './components/Assistant';
+import type { Preview } from './assistant';
 import { InspectorPanel } from './components/InspectorPanel';
 import { RoofMode, Viewport3D, Viewport3DHandle } from './components/Viewport3D';
 import { CameraSectionBar } from './components/CameraSectionBar';
@@ -96,6 +98,14 @@ export function App() {
   type Panel = 'library' | 'details' | 'menu' | 'view' | 'tools';
   const [panel, setPanel] = useState<Panel | null>(null);
   const [sideways, setSideways] = useState(false);
+  const [assistantOpen,setAssistantOpen] = useState(false);
+  const [preview,setPreview] = useState<Preview|null>(null);
+  const closeAssistant = () => {setAssistantOpen(false); setPreview(null);};
+  useEffect(()=>{
+    if (!preview) return;
+    const frame=requestAnimationFrame(()=>viewportRef.current?.setCameraPreset('top'));
+    return ()=>cancelAnimationFrame(frame);
+  },[preview]);
   const togglePanel = (name: Panel) => setPanel(prev => prev === name ? null : name);
   useEffect(() => {
     const portrait = window.matchMedia('(orientation: portrait)');
@@ -275,6 +285,10 @@ export function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (assistantOpen) {
+        if (e.key==='Escape') closeAssistant();
+        return;
+      }
       const target = e.target as HTMLElement | null;
       const isInput =
         target?.tagName === 'INPUT' ||
@@ -342,6 +356,7 @@ export function App() {
     presentationMode,
     handleUndo,
     toggleLock, splineModalOpen, showToast,
+    assistantOpen,
     handleDeletePart,
     handleUpdatePart,
     handleDuplicatePart,
@@ -619,11 +634,12 @@ export function App() {
         <main className="flex-1 relative min-w-0 h-full">
           <Viewport3D
             ref={viewportRef}
-            parts={parts}
+            parts={preview?.parts ?? parts}
+            highlights={preview?.highlights}
             componentModels={componentModels}
-            selectedId={selectedId}
-            roofMode={roofMode}
-            section={section}
+            selectedId={preview ? null : selectedId}
+            roofMode={preview ? (preview.parts.find(p=>p.id===preview.focus)?.isRoof ? 'normal' : 'hidden') : roofMode}
+            section={preview ? {mode:'none', value:0, inverted:false} : section}
             guidesEnabled={guidesEnabled}
             measuring={measuring}
             gridStep={gridStep}
@@ -634,6 +650,8 @@ export function App() {
             onDropNewPart={addPartAt}
           />
 
+          {!presentationMode && !assistantOpen && !measuring && !panel &&
+            <button className="ai-launch" onClick={()=>setAssistantOpen(true)}><Sparkles size={17}/>Trợ lý AI</button>}
           <div className="stage-info">
             {!presentationMode && <button className="measure-tool" aria-pressed={measuring}
               onClick={() => { setMeasuring(!measuring); setSelectedId(null); setPanel(null); }}>
@@ -690,6 +708,14 @@ export function App() {
         </button>}
       </nav>
       <footer><span>● &nbsp; {presentationMode ? 'Trình chiếu' : 'Thiết kế 3D'}</span><span>Chuột trái · Xoay　 Chuột phải · Dịch　 Cuộn · Thu phóng</span><span>Đơn vị · mét</span></footer>
+      {assistantOpen && <Assistant parts={parts} selected={selectedPart} preview={preview}
+        onClose={closeAssistant} onPreview={setPreview}
+        onApply={()=>{
+          if (!preview) return;
+          pushHistory(parts);
+          setParts(preview.parts);setSelectedId(preview.focus);
+          closeAssistant();showToast('Đã áp dụng · Có thể hoàn tác');
+        }}/>}
       <SplineLibraryModal
         lockedTypes={lockedTypes}
         isOpen={splineModalOpen}

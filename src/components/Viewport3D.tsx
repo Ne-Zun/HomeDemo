@@ -21,6 +21,7 @@ export interface Viewport3DHandle {
 }
 
 interface Viewport3DProps {
+  highlights?: Set<string>;
   parts: HousePart[];
   componentModels: ComponentModelMap;
   selectedId: string | null;
@@ -40,6 +41,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
   (
     {
       parts,
+      highlights,
       componentModels,
       selectedId,
       roofMode,
@@ -700,7 +702,12 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         partsGroup.remove(child);
       }
       while (roofGuideGroup.children.length > 0) {
-        roofGuideGroup.remove(roofGuideGroup.children[0]);
+        const guide = roofGuideGroup.children[0];
+        if (guide instanceof THREE.Line || guide instanceof THREE.Points) {
+          guide.geometry.dispose();
+          guide.material.dispose();
+        }
+        roofGuideGroup.remove(guide);
       }
       if (selectionBoxRef.current) {
         scene.remove(selectionBoxRef.current);
@@ -745,6 +752,19 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         }
 
         partsGroup.add(meshGroup);
+        if (highlights?.has(part.id)) {
+          const frame = new THREE.BoxHelper(meshGroup, '#fb6d16');
+          frame.material.depthTest = false;
+          frame.renderOrder = 10;
+          roofGuideGroup.add(frame);
+          if (part.type.startsWith('column_')) {
+            const point = new THREE.Vector3(part.position.x,part.position.y+part.size.y,part.position.z);
+            const marker = new THREE.Points(new THREE.BufferGeometry().setFromPoints([point]),
+              new THREE.PointsMaterial({size:9,sizeAttenuation:false,color:'#ff7119',depthTest:false}));
+            marker.renderOrder = 11;
+            roofGuideGroup.add(marker);
+          }
+        }
 
         if (part.id === selectedId && !presentationMode) {
           const boxHelper = new THREE.BoxHelper(meshGroup, part.locked ? '#0e7490' : '#f59e0b');
@@ -752,7 +772,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           selectionBoxRef.current = boxHelper;
         }
       });
-    }, [parts, componentModels, modelTick, selectedId, roofMode, presentationMode]);
+    }, [parts, componentModels, modelTick, selectedId, roofMode, presentationMode, highlights]);
 
     // Handle HTML5 drag-and-drop from left Shape Palette onto 3D scene
     const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
