@@ -60,7 +60,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       (p) => p.type === 'column_round' || p.type === 'column_square'
     ).length;
     const beamTrussCount = parts.filter(
-      (p) => p.type === 'beam' || p.type === 'truss'
+      (p) => p.type === 'beam' || p.type === 'truss' || p.type === 'truss_half'
     ).length;
     const wallCount = parts.filter(
       (p) => p.type === 'wall_plank' || p.type === 'wall_half'

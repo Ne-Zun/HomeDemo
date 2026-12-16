@@ -36,7 +36,7 @@ export function computeSmartDropPosition(
   }
 
   // If placing a roof, beam, or truss, snap Y to top of supporting columns/walls if any exist
-  if (item.isRoof || item.type === 'beam' || item.type === 'truss') {
+  if (item.isRoof || item.type === 'beam' || item.type === 'truss' || item.type === 'truss_half') {
     let supportTopY = 0;
     for (const p of existingParts) {
       if (

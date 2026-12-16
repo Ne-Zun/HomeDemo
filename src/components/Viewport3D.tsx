@@ -1,5 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { sketchInput, type SketchInput } from '../three/sketchInput';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   CameraPreset,
@@ -21,6 +22,7 @@ export interface Viewport3DHandle {
 }
 
 interface Viewport3DProps {
+  drawing?: SketchInput;
   highlights?: Set<string>;
   parts: HousePart[];
   componentModels: ComponentModelMap;
@@ -41,6 +43,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
   (
     {
       parts,
+      drawing,
       highlights,
       componentModels,
       selectedId,
@@ -57,6 +60,9 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     },
     ref
   ) => {
+    const drawCanvas = useRef<HTMLCanvasElement>(null);
+    const drawRef = useRef(drawing);
+    drawRef.current=drawing;
     const guideCanvas = useRef<HTMLCanvasElement>(null);
     const guidesRef = useRef(guidesEnabled);
     guidesRef.current = guidesEnabled;
@@ -344,6 +350,8 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       };
 
+      const sketch = sketchInput(canvas,camera,()=>drawRef.current,()=>drawCanvas.current,
+        (x,y)=>{updatePointer(x,y);return pointer;});
       const ground = new THREE.Plane(new THREE.Vector3(0,1,0),0);
       let startedOnCanvas = false;
       let hover: THREE.Vector3 | null = null;
@@ -403,6 +411,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       };
 
       const onPointerDown = (e: PointerEvent) => {
+        if(drawRef.current)return;
         if (e.button !== 0) return;
         if (!e.isPrimary) { cancelDrag(); return; }
         if (e.pointerType === 'touch') canvas.setPointerCapture(e.pointerId);
@@ -545,7 +554,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         const h = Math.max(1, container.clientHeight);
         camera.aspect = w / h;
         const compact = window.matchMedia('(max-width:1100px),(max-height:560px)').matches;
-        camera.setViewOffset(w,h,0,compact ? 0 : Math.min(42,h*.065),w,h);
+        camera.setViewOffset(w,h,0,compact || drawRef.current ? 0 : Math.min(42,h*.065),w,h);
         camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(.40/Math.min(1, Math.max(.25,camera.aspect))));
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
@@ -564,6 +573,8 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             camera.position.distanceTo(camAnimRef.current.pos) < 0.04 &&
             controls.target.distanceTo(camAnimRef.current.target) < 0.04
           ) {
+            camera.position.copy(camAnimRef.current.pos);
+            controls.target.copy(camAnimRef.current.target);
             camAnimRef.current.active = false;
           }
         }
@@ -598,6 +609,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
               selected.position.y+(selected.isRoof && roofModeRef.current==='lifted'?2.6:0)+.015);
           }
         }
+        if(drawRef.current)sketch.paint();
         if (measureRef.current) drawRuler();
         else hover = null;
         renderer.render(scene, camera);
@@ -609,6 +621,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         window.removeEventListener('blur',cancelDrag);
         window.removeEventListener('pointercancel',cancelDrag);
         resizeObserver.disconnect();
+        sketch.dispose();
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
@@ -823,6 +836,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           isDraggingPart ? 'cursor-grabbing' : 'cursor-grab'
         } ${dragOverCanvas ? 'ring-4 ring-inset ring-amber-400' : ''}`}
       >
+        {drawing && <canvas className="guide-canvas" ref={drawCanvas} aria-hidden="true"/>}
         {guidesEnabled && selectedId && !measuring && !presentationMode && <>
           <canvas ref={guideCanvas} className="guide-canvas" aria-hidden="true" />
           <div className="guide-key"><b>┄</b> Dóng hàng　<strong>＝</strong> Cách đều　·　Alt + kéo tự do</div>

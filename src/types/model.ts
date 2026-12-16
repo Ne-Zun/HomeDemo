@@ -5,6 +5,7 @@ export type ComponentType =
   | 'column_square'
   | 'beam'
   | 'truss'
+  | 'truss_half'
   | 'floor'
   | 'stairs'
   | 'wall_plank'

@@ -43,6 +43,16 @@ export const CATALOG_ITEMS: CatalogItem[] = [
     snapHint: 'Gác lên xà hoặc đỉnh tường',
   },
   {
+    type: 'truss_half',
+    label: 'Vì kèo nửa cân',
+    shortDesc: 'Kèo tam giác một dốc',
+    category: 'structure',
+    defaultSize: { x: 3, y: 1.3, z: 0.18 },
+    defaultMaterial: 'wood_lim',
+    iconName: 'triangle',
+    snapHint: 'Đầu cao ở điểm thứ hai',
+  },
+  {
     type: 'floor',
     label: 'Sàn / Nền',
     shortDesc: 'Sàn gạch hoa, gỗ hoặc bê tông',

@@ -453,6 +453,20 @@ export function buildBuiltinPartMesh(
       break;
     }
 
+    case 'truss_half': {
+      const t = Math.min(.14, h*.14, w*.12);
+      const base = t/2, rise = h-t;
+      const span = w-t;
+      addBox(group,w,t,d,0,base,0,mainMat);
+      addBox(group,t,h,d,span/2,h/2,0,mainMat);
+      const chord = addBox(group,Math.hypot(span,rise),t,d,0,h/2,0,mainMat);
+      chord.rotation.z = Math.atan2(rise,span);
+      addBox(group,t*.8,rise/2,d*.85,0,base+rise/4,0,mainMat);
+      const brace = addBox(group,Math.hypot(span,rise)/2,t*.8,d*.85,span/4,base+rise/4,0,mainMat);
+      brace.rotation.z = -chord.rotation.z;
+      break;
+    }
+
     case 'truss': {
       const thick = Math.min(d, 0.2);
       const barH = Math.min(0.14, h * 0.14);

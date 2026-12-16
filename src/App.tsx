@@ -13,6 +13,7 @@ import {
 import { computeSmartDropPosition } from './three/snapUtils';
 import { ShapePalette } from './components/ShapePalette';
 import { Assistant } from './components/Assistant';
+import { PaintDraw } from './components/PaintDraw';
 import type { Preview } from './assistant';
 import { InspectorPanel } from './components/InspectorPanel';
 import { RoofMode, Viewport3D, Viewport3DHandle } from './components/Viewport3D';
@@ -99,6 +100,7 @@ export function App() {
   const [panel, setPanel] = useState<Panel | null>(null);
   const [sideways, setSideways] = useState(false);
   const [assistantOpen,setAssistantOpen] = useState(false);
+  const [drawing,setDrawing] = useState(false);
   const [preview,setPreview] = useState<Preview|null>(null);
   const closeAssistant = () => {setAssistantOpen(false); setPreview(null);};
   useEffect(()=>{
@@ -285,6 +287,7 @@ export function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (drawing) return;
       if (assistantOpen) {
         if (e.key==='Escape') closeAssistant();
         return;
@@ -356,7 +359,7 @@ export function App() {
     presentationMode,
     handleUndo,
     toggleLock, splineModalOpen, showToast,
-    assistantOpen,
+    assistantOpen, drawing,
     handleDeletePart,
     handleUpdatePart,
     handleDuplicatePart,
@@ -432,6 +435,17 @@ export function App() {
   };
 
   const selectedPart = parts.find((p) => p.id === selectedId) ?? null;
+  if (drawing) return <PaintDraw parts={parts} modelsMap={componentModels} sideways={sideways}
+    onTurn={()=>setSideways(v=>!v)}
+    onExit={()=>setDrawing(false)}
+    canUndo={history.length>0} onUndo={handleUndo}
+    onApply={items=>{
+      pushHistory(parts);
+      const added=items.map(item=>({...item,id:makeId()}));
+      setParts([...parts,...added]);
+      setSelectedId(added[0].id);
+      if(added[0].isRoof)setRoofMode('normal');
+    }}/>;
 
   return (
     <div data-open={panel} data-sideways={sideways} className="editor h-screen w-screen flex flex-col overflow-hidden bg-slate-100">
@@ -651,7 +665,10 @@ export function App() {
           />
 
           {!presentationMode && !assistantOpen && !measuring && !panel &&
-            <button className="ai-launch" onClick={()=>setAssistantOpen(true)}><Sparkles size={17}/>Trợ lý AI</button>}
+            <div className="mode-launch">
+              <button onClick={()=>setDrawing(true)}><Pencil size={16}/>Paint &amp; Draw AI</button>
+              <button onClick={()=>setAssistantOpen(true)}><Sparkles size={16}/>Trợ lý AI</button>
+            </div>}
           <div className="stage-info">
             {!presentationMode && <button className="measure-tool" aria-pressed={measuring}
               onClick={() => { setMeasuring(!measuring); setSelectedId(null); setPanel(null); }}>
