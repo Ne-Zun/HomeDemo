@@ -5,6 +5,8 @@ import { Viewport3D, type Viewport3DHandle } from './Viewport3D';
 import { column, distance, draft, frame, linked, models, rectangle, resizeSpan, roof, round,
   startSketch, type Mark, type Sketch, type Tool } from '../three/sketch';
 import './paint.css';
+import {opening,wall} from '../three/walls';
+import {CATALOG_ITEMS} from '../data/catalog';
 
 type Props={
   parts:HousePart[]; modelsMap:ComponentModelMap; sideways:boolean; onTurn:()=>void;
@@ -64,14 +66,19 @@ export function PaintDraw({parts,modelsMap,sideways,onTurn,onApply,onExit,onUndo
     setMessage('');setPrompt('');setShowRoof(false);
   }
   function onMarks(marks:Mark[]) {
+    if(opening(tool)&&marks[0]?.anchor){
+      const dragged=marks[1]?.anchor===marks[0].anchor;
+      patch({points:dragged?marks:[marks[0]],width:dragged?undefined:sketch.width});return;
+    }
+    if(opening(tool)&&points[0]?.anchor){patch({points:marks});return;}
     if(!marks.length){setMessage('Kéo chéo khung hoặc vẽ quanh bốn cạnh.');return;}
     if(trace&&frame(tool)){patch({points:marks});setTrace(false);return;}
     if(frame(tool)&&points.length===4){setMessage('Đã đủ 4 góc. Dựng hoặc lùi điểm để sửa.');return;}
-    if(!column(tool)&&!frame(tool)&&tool!=='beam'&&tool!=='wall_plank'&&points.length===2){
+    if(!column(tool)&&!frame(tool)&&tool!=='beam'&&!wall(tool)&&points.length===2){
       setMessage('Đã có hai đầu. Bấm Dựng để lưu.');return;
     }
     if(points.length>=60){setMessage('Tối đa 60 điểm mỗi lượt.');return;}
-    if(tool==='beam'&&points.length>2&&distance(points[0],marks[0])<.05){
+    if((tool==='beam'||wall(tool))&&points.length>2&&distance(points[0],marks[0])<.05){
       patch({closed:true});return;
     }
     if(points.some(p=>distance(p,marks[0])<.05)){setMessage('Trùng điểm. Chọn vị trí khác.');return;}
@@ -97,7 +104,9 @@ export function PaintDraw({parts,modelsMap,sideways,onTurn,onApply,onExit,onUndo
     if(data.eave!=null&&roof(tool))changes.eave=read('eave',0,5);
     if(data.sill!=null&&tool==='window')changes.sill=read('sill',0,20);
     if(data.elevation!=null&&(roof(tool)||linked(tool)))changes.elevation=read('elevation',0,50);
-    if(data.width!=null||data.depth!=null){
+    if(opening(tool)&&data.width!=null){
+      changes.width=read('width',.4,50);
+    } else if(data.width!=null||data.depth!=null){
       if(!corners)throw Error('Chấm 4 góc theo thứ tự quanh khung trước.');
       changes.points=rectangle(points,data.width==null?distance(points[0],points[1]):read('width',.2,50),
         data.depth==null?distance(points[1],points[2]):read('depth',.2,50));
@@ -148,7 +157,7 @@ export function PaintDraw({parts,modelsMap,sideways,onTurn,onApply,onExit,onUndo
     <div className="paint-bottom">
       <div className="paint-options">
         {frame(tool)&&<button aria-pressed={trace} onClick={()=>{setTrace(!trace);setOrbit(false);setMessage('');}}>{trace?'Chấm góc':'Vẽ khung'}</button>}
-        {(tool==='beam'||tool==='wall_plank')&&points.length>2&&<button aria-pressed={sketch.closed} onClick={()=>patch({closed:!sketch.closed})}>Khép kín</button>}
+        {(tool==='beam'||wall(tool))&&points.length>2&&<button aria-pressed={sketch.closed} onClick={()=>patch({closed:!sketch.closed})}>Khép kín</button>}
         {(roof(tool)||tool==='truss_half')&&<button onClick={()=>patch({flip:!sketch.flip})}>Đảo hướng</button>}
         {(roof(tool)||tool==='beam')&&!points.length&&anchors.length===4&&<button onClick={followColumns}>{recent.length===4?'Theo 4 cột vừa dựng':'Theo 4 cột'}</button>}
         {points.length>0&&<button onClick={()=>patch({points:[],closed:false})}>Bỏ nét</button>}
@@ -171,6 +180,7 @@ export function PaintDraw({parts,modelsMap,sideways,onTurn,onApply,onExit,onUndo
         <fieldset disabled={busy}>
           <div className="meter-grid">
             <Meter label={tool==='floor'?'Dày':'Cao'} max={20} value={sketch.height} change={height=>patch({height})}/>
+            {opening(tool)&&<Meter label="Rộng" min={.4} value={sketch.width??result.additions[0]?.size.x??CATALOG_ITEMS.find(c=>c.type===tool)!.defaultSize.x} change={width=>patch({width})}/>}
             {tool==='window'&&<Meter label="Cao bậu" min={0} value={sketch.sill} change={sill=>patch({sill})}/>}
             {roof(tool)&&<Meter label="Đua mỗi phía" min={0} max={5} value={sketch.eave} change={eave=>patch({eave})}/>}
             {(roof(tool)||linked(tool))&&<Meter label="Cao độ đáy" min={0} value={sketch.elevation??result.additions[0]?.position.y??3} change={elevation=>patch({elevation})}/>}

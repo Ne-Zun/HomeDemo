@@ -75,6 +75,13 @@ export const CATALOG_ITEMS: CatalogItem[] = [
 
   // Tường & Cửa
   {
+    type: 'wall_solid', label: 'Tường xây', category: 'wall',
+    shortDesc: 'Tường đặc tự chừa ô cửa đi và cửa sổ',
+    defaultSize: { x: 4, y: 3, z: 0.15 },
+    defaultMaterial: 'concrete', iconName: 'wall',
+    snapHint: 'Vẽ tường rồi chạm để đặt cửa',
+  },
+  {
     type: 'wall_plank',
     label: 'Vách ván / Tường',
     shortDesc: 'Tấm vách gỗ ghép hoặc tường xây',

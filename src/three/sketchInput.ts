@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {opening,wall,wallAxis} from './walls';
 import type { HousePart } from '../types/model';
 import { column, distance, fitFrame, frame, linked, rectangle, roof, round, within, type Mark, type Sketch } from './sketch';
 
@@ -33,6 +34,22 @@ export function sketchInput(canvas:HTMLCanvasElement,camera:THREE.Camera,
       if(nearest)return nearest;
     }
     ray.setFromCamera(ndc,camera);
+    if(opening(sketch.tool)){
+      let nearest:Mark|null=null,best=Infinity;
+      for(const p of parts)if(p.type==='wall_solid'){
+        const local=ray.ray.clone().applyMatrix4(new THREE.Matrix4().makeTranslation(
+          -p.position.x,-p.position.y,-p.position.z)).applyMatrix4(
+          new THREE.Matrix4().makeRotationY(-p.rotationY*Math.PI/180));
+        const half=p.size.x/2,depth=p.size.z/2+.18;
+        const hit=local.intersectBox(new THREE.Box3(new THREE.Vector3(-half,0,-depth),
+          new THREE.Vector3(half,p.size.y,depth)),new THREE.Vector3());
+        if(hit&&hit.distanceTo(local.origin)<best){
+          best=hit.distanceTo(local.origin);
+          nearest=wallAxis(p).point(snap?Math.round(hit.x*10)/10:hit.x);
+        }
+      }
+      if(nearest)return nearest;
+    }
     const floors=input.trace?[]:parts.filter(p=>p.type==='floor').sort((a,b)=>b.position.y+b.size.y-a.position.y-a.size.y);
     for(const f of [...floors,null]){
       const level=f?f.position.y+f.size.y:0;
@@ -96,7 +113,7 @@ export function sketchInput(canvas:HTMLCanvasElement,camera:THREE.Camera,
         input.onMarks([a,{...a,x:b.x},b,{...b,x:a.x}]);
       } else input.onMarks([]);
     } else if(!frame(tool)&&!column(tool)&&distance(a,b)>.28 && !input.sketch.points.length) input.onMarks([a,b]);
-    else if((tool==='beam'||tool==='wall_plank')&&input.sketch.points.length&&
+    else if((tool==='beam'||wall(tool))&&input.sketch.points.length&&
       distance(input.sketch.points[input.sketch.points.length-1],a)<.25&&distance(a,b)>.28) input.onMarks([b]);
     else input.onMarks([a]);
     cancel();

@@ -329,9 +329,10 @@ function buildSculptedToilet(
   );
 }
 
+import {panels} from './walls';
 export function buildBuiltinPartMesh(
   part: HousePart,
-  clippingPlanes: THREE.Plane[]
+  clippingPlanes: THREE.Plane[], sceneParts:HousePart[]=[]
 ): THREE.Group {
   const group = new THREE.Group();
   const { x: w, y: h, z: d } = part.size;
@@ -573,6 +574,10 @@ export function buildBuiltinPartMesh(
       break;
     }
 
+    case 'wall_solid': {
+      for(const box of panels(part,sceneParts))addBox(group,box.w,box.h,d,box.x,box.y,0,mainMat);
+      break;
+    }
     case 'wall_plank': {
       addBox(group, w, h, d, 0, h / 2, 0, mainMat);
       const trim = createSimpleMaterial('#59321f', {clippingPlanes});
@@ -1048,7 +1053,7 @@ export function buildPartMesh(
   part: HousePart,
   clippingPlanes: THREE.Plane[],
   componentModels: ComponentModelMap = {},
-  onCustomModelReady?: () => void
+  onCustomModelReady?: () => void, sceneParts:HousePart[]=[]
 ): THREE.Group {
   const customCfg = part.customModel ?? componentModels[part.type];
   if (customCfg) {
@@ -1059,7 +1064,7 @@ export function buildPartMesh(
       return instantiateCustomModel(proto, part, customCfg, clippingPlanes);
     }
   }
-  return buildBuiltinPartMesh(part, clippingPlanes);
+  return buildBuiltinPartMesh(part, clippingPlanes,sceneParts);
 }
 
 export function releaseBuiltin(group: THREE.Object3D) {

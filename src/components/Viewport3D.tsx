@@ -735,7 +735,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
 
         const meshGroup = buildPartMesh(part, planes, componentModels, () => {
           setModelTick((t) => t + 1);
-        });
+        },parts);
         if (part.isRoof && roofMode === 'lifted') {
           meshGroup.position.y += 2.6;
 

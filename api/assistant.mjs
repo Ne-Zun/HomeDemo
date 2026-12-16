@@ -31,7 +31,7 @@ Không tự đặt thông số người dùng không yêu cầu, không xóa ho�
 const numeric = ['width','height','depth','count','rows','spacingX','spacingZ','margin','dx','dy','dz','degrees'];
 const sketchPrompt = `Đọc yêu cầu chỉnh bản phác thảo 3D. Phản hồi JSON chỉ gồm số đo theo mét, đổi cm và mm.
 height là chiều cao cột, kèo, vách, cửa, hoặc độ vồng mái. elevation là cao độ đặt đáy so với đất.
-width và depth là hai cạnh của khung chữ nhật có đúng 4 điểm. spacing là khoảng đều giữa các cột liên tiếp.
+Với door và window, width là chiều rộng cửa. Với khung chữ nhật 4 điểm, width và depth là hai cạnh. spacing là khoảng đều giữa các cột liên tiếp.
 eave là độ đua mái mỗi phía. sill là chiều cao bậu cửa. Ví dụ "khung 6 x 4 m cao 3,2m" là {"width":6,"depth":4,"height":3.2}.
 Chỉ ghi trường được yêu cầu, không tự điền giá trị mặc định. Nếu không phù hợp trả question bằng tiếng Việt.`;
 const sketchSchema={type:'object',properties:{

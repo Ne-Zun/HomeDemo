@@ -1,17 +1,18 @@
 import { CATALOG_ITEMS } from '../data/catalog';
+import {holes,opening,wall,wallAxis} from './walls';
 import type { HousePart, Vec3 } from '../types/model';
 
 export const models = {
   column_round:'Cột tròn', column_square:'Cột vuông', beam:'Xà',
   truss:'Kèo cân', truss_half:'Kèo nửa cân', window:'Cửa sổ', door:'Cửa đi',
-  wall_plank:'Vách', roof_gable_tile:'Mái ngói', roof_gable_ton:'Mái tôn',
+  wall_solid:'Tường xây', wall_plank:'Vách gỗ', roof_gable_tile:'Mái ngói', roof_gable_ton:'Mái tôn',
   roof_slope_ton:'Mái một dốc', roof_flat:'Mái bằng', floor:'Nền'
 };
 export type Tool = keyof typeof models;
 export type Mark = Vec3 & {anchor?:string};
 export type Sketch = {
   tool:Tool; points:Mark[]; height:number; eave:number; flip:boolean;
-  closed:boolean; sill:number; elevation?:number;
+  closed:boolean; sill:number; elevation?:number; width?:number;
 };
 export const column = (t:string)=>t.startsWith('column_');
 export const roof = (t:string)=>t.startsWith('roof_');
@@ -83,7 +84,8 @@ export function draft(sketch:Sketch,parts:HousePart[]) {
       size:{x:round(x),y:height,z:round(z)},rotationY,material:item.defaultMaterial,isRoof:item.isRoof});
   }
   if(!points.length) return problem(column(tool)?'Chấm từng chân cột trên nền':frame(tool)?
-    'Chấm 4 góc hoặc kéo vẽ khung':linked(tool)?'Chọn hai đầu cột hoặc chấm hai điểm':'Chấm hai đầu hoặc kéo một nét');
+    'Chấm 4 góc hoặc kéo vẽ khung':linked(tool)?'Chọn hai đầu cột hoặc chấm hai điểm':
+    opening(tool)?'Chạm tường xây để đặt cửa hoặc kéo một nét':'Chấm hai đầu hoặc kéo một nét');
   if(column(tool)) {
     for(const p of points) {
       const y=baseAt(p,parts);
@@ -100,7 +102,7 @@ export function draft(sketch:Sketch,parts:HousePart[]) {
     let y=0;
     if(roof(tool)) {
       for(const p of supports) {
-        if(column(p.type)||p.type==='beam'||p.type==='wall_plank') y=Math.max(y,p.position.y+p.size.y);
+        if(column(p.type)||p.type==='beam'||wall(p.type)) y=Math.max(y,p.position.y+p.size.y);
         if(truss(p.type)) y=Math.max(y,p.position.y,p.position.y+p.size.y-height);
       }
       y=elevation??(y||baseAt(center,parts)+3);
@@ -108,6 +110,21 @@ export function draft(sketch:Sketch,parts:HousePart[]) {
     const rotated=flip && tool!=='roof_slope_ton';
     add({...center,y},yaw(rect.r+(flip?(rotated?Math.PI/2:Math.PI):0)),
       (rotated?rect.d:rect.w)+2*eave,(rotated?rect.w:rect.d)+2*eave);
+  } else if(opening(tool)&&points[0].anchor){
+    const host=parts.find(p=>p.type==='wall_solid'&&p.id===points[0].anchor);
+    if(!host)return problem('Chọn lại tường xây.');
+    const axis=wallAxis(host);
+    const u=axis.along(points[0]),v=points[1]?axis.along(points[1]):u;
+    const width=sketch.width??(points[1]?round(Math.abs(v-u)):item.defaultSize.x);
+    const bottom=tool==='window'?sill:0,top=bottom+height;
+    if(width<.4||height<.4||width>host.size.x||top>host.size.y+.001)
+      return problem('Cửa không vừa tường. Chỉnh chiều rộng, cao hoặc bậu cửa.');
+    const limit=(host.size.x-width)/2;
+    const center=Math.max(-limit,Math.min(limit,(u+v)/2));
+    if(holes(host,parts).some(o=>o.left<center+width/2&&o.right>center-width/2&&o.bottom<top&&o.top>bottom))
+      return problem('Trùng ô cửa. Chọn vị trí khác.');
+    const pos=axis.point(center);
+    add({x:pos.x,y:host.position.y+bottom,z:pos.z},host.rotationY,width,Math.max(host.size.z+.03,item.defaultSize.z));
   } else {
     if(points.length<2) return problem('Chọn điểm thứ hai');
     const path=closed&&points.length>2?[...points,points[0]]:points;
@@ -127,7 +144,9 @@ export function draft(sketch:Sketch,parts:HousePart[]) {
             y=Math.max(y,p.position.y+p.size.y);
         }
       }
-      add({...mid,y:elevation??y},yaw(angle(a,b)+(flip?Math.PI:0)),len);
+      const width=opening(tool)?sketch.width??len:len;
+      if(opening(tool)&&(width<.4||height<.4))return problem('Cửa cần rộng và cao ít nhất 40 cm.');
+      add({...mid,y:elevation??y},yaw(angle(a,b)+(flip?Math.PI:0)),width);
     }
   }
   if(additions.some(p=>![...Object.values(p.position),...Object.values(p.size)].every(Number.isFinite)||
@@ -135,7 +154,7 @@ export function draft(sketch:Sketch,parts:HousePart[]) {
     return problem('Kiểm tra kích thước. Giới hạn mỗi cạnh 50 m, cao 20 m.');
   const first=additions[0];
   const sizes=frame(tool)?first.size.x+' × '+first.size.z+' m':column(tool)?'cao '+height+' m':
-    round(additions.reduce((n,p)=>n+p.size.x,0))+' m';
+    opening(tool)?first.size.x+' × '+height+' m':round(additions.reduce((n,p)=>n+p.size.x,0))+' m';
   return {additions,message:additions.length+' '+models[tool].toLowerCase()+' · '+sizes+
     (linked(tool)||roof(tool)?' · đặt ở '+first.position.y+' m':'')};
 }

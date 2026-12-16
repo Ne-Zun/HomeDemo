@@ -9,6 +9,7 @@ export type ComponentType =
   | 'floor'
   | 'stairs'
   | 'wall_plank'
+  | 'wall_solid'
   | 'wall_half'
   | 'door'
   | 'window'

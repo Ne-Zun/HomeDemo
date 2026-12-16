@@ -9,6 +9,19 @@ const corners=rectangle([{x:0,y:0,z:0},{x:3,y:0,z:4}],6,4);
 const draw=(tool,points,parts=[],options={})=>draft({...startSketch(tool),points,...options},parts).additions;
 const columns=draw('column_round',corners,[],{height:3.2});
 const heads=columns.map(p=>({...p.position,y:p.size.y,anchor:p.id}));
+test('Rotated wall openings follow wall level and reject overlaps and oversize',()=>{
+  const [wall]=draw('wall_solid',corners.slice(0,2));
+  wall.id='wall';wall.position.y=.2;
+  const at=x=>({x:x*.6,y:.2,z:x*.8,anchor:wall.id});
+  const [door]=draw('door',[at(1)], [wall]);
+  assert.equal(door.rotationY,wall.rotationY);
+  assert.equal(door.position.y,.2);
+  assert.equal(draw('window',[at(1)],[wall,door]).length,0);
+  assert.equal(draw('window',[at(4)],[wall,door],{sill:2.8}).length,0);
+  const [win]=draw('window',[at(4)],[wall,door],{width:1.5});
+  assert.equal(win.position.y,1.1);
+  assert.equal(win.size.x,1.5);
+});
 test('Column spacing keeps the following spans intact',()=>{
   const moved=resizeSpan(corners,0,8);
   assert.equal(distance(moved[0],moved[1]),8);

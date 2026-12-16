@@ -42,7 +42,7 @@ export function computeSmartDropPosition(
       if (
         p.type === 'column_round' ||
         p.type === 'column_square' ||
-        p.type === 'wall_plank'
+        p.type === 'wall_plank' || p.type === 'wall_solid'
       ) {
         supportTopY = Math.max(supportTopY, p.position.y + p.size.y);
       }
