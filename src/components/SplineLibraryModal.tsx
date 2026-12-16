@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 
 interface SplineLibraryModalProps {
+  lockedTypes: Set<ComponentType>;
   isOpen: boolean;
   componentModels: ComponentModelMap;
   onClose: () => void;
@@ -32,6 +33,7 @@ interface SplineLibraryModalProps {
 }
 
 export const SplineLibraryModal: React.FC<SplineLibraryModalProps> = ({
+  lockedTypes,
   isOpen,
   componentModels,
   onClose,
@@ -233,6 +235,12 @@ export const SplineLibraryModal: React.FC<SplineLibraryModalProps> = ({
         {/* Component Slots */}
         <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
           {filtered.map((item) => {
+            if (lockedTypes.has(item.type)) return (
+              <div key={item.type} className="rounded-xl border border-slate-200 p-4 text-xs">
+                <strong>{item.label}</strong>
+                <p className="mt-2">Mở khóa các cấu kiện dùng chung mẫu này để thay đổi model.</p>
+              </div>
+            );
             const cfg = componentModels[item.type];
             const status = cfg ? getCustomModelStatus(cfg) : null;
             const inputVal =

@@ -32,6 +32,7 @@ export type MaterialId =
   | 'steel'
   | 'steel_galv'
   | 'concrete'
+  | 'floral'
   | 'brick'
   | 'ton_blue'
   | 'ton_red'
@@ -93,7 +94,7 @@ export interface MaterialDef {
   color: string;
   roughness: number;
   metalness: number;
-  pattern: 'wood' | 'steel' | 'concrete' | 'brick' | 'corrugated' | 'tile' | 'polo';
+  pattern: 'floral' | 'wood' | 'steel' | 'concrete' | 'brick' | 'corrugated' | 'tile' | 'polo';
 }
 
 export type CameraPreset =

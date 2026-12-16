@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CATALOG_ITEMS, CATEGORY_LABELS } from '../data/catalog';
 import {
   CatalogItem,
@@ -6,73 +6,12 @@ import {
   ComponentModelMap,
   ComponentType,
 } from '../types/model';
-import {
-  Bath,
-  BedDouble,
-  Columns,
-  DoorOpen,
-  Fence,
-  Grid2x2,
-  Home,
-  Layers,
-  Minus,
-  Search,
-  Square,
-  Triangle,
-  Utensils,
-  Archive,
-  Armchair,
-  ArrowUpRight,
-} from 'lucide-react';
+import { Search, Plus } from 'lucide-react';
+import { renderCatalog } from '../three/catalogPreview';
 
 interface ShapePaletteProps {
   componentModels: ComponentModelMap;
   onAddPart: (type: ComponentType) => void;
-}
-
-function renderShapeIcon(iconName: string) {
-  const cls = 'w-6 h-6';
-  switch (iconName) {
-    case 'cylinder':
-    case 'square':
-      return <Columns className={cls} />;
-    case 'beam':
-      return <Minus className={`${cls} stroke-[3]`} />;
-    case 'triangle':
-      return <Triangle className={cls} />;
-    case 'layers':
-      return <Layers className={cls} />;
-    case 'stairs':
-      return <ArrowUpRight className={cls} />;
-    case 'wall':
-      return <Square className={cls} />;
-    case 'fence':
-      return <Fence className={cls} />;
-    case 'door':
-      return <DoorOpen className={cls} />;
-    case 'window':
-      return <Grid2x2 className={cls} />;
-    case 'roof_tile':
-    case 'roof_ton':
-    case 'roof_slope':
-    case 'roof_polo':
-    case 'flat_roof':
-      return <Home className={cls} />;
-    case 'bed':
-      return <BedDouble className={cls} />;
-    case 'table':
-      return <Armchair className={cls} />;
-    case 'cabinet':
-      return <Archive className={cls} />;
-    case 'kitchen':
-      return <Utensils className={cls} />;
-    case 'bathroom':
-    case 'toilet':
-    case 'sink':
-      return <Bath className={cls} />;
-    default:
-      return <Square className={cls} />;
-  }
 }
 
 export const ShapePalette: React.FC<ShapePaletteProps> = ({
@@ -82,6 +21,11 @@ export const ShapePalette: React.FC<ShapePaletteProps> = ({
   const [activeCat, setActiveCat] = useState<'all' | ComponentCategory>('all');
   const [search, setSearch] = useState('');
 
+  const [images, setImages] = useState<Record<string,string>>({});
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setImages(renderCatalog()));
+    return () => cancelAnimationFrame(id);
+  }, []);
   const filtered = CATALOG_ITEMS.filter((item) => {
     const matchCat = activeCat === 'all' || item.category === activeCat;
     const q = search.trim().toLowerCase();
@@ -101,13 +45,13 @@ export const ShapePalette: React.FC<ShapePaletteProps> = ({
     <aside className="w-60 lg:w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col h-full">
       <div className="p-3 border-b border-slate-200 bg-amber-50/70">
         <div className="flex items-center justify-between">
-          <h2 className="font-bold text-slate-800 text-sm">Kho Khối Lắp Ghép</h2>
+          <h2 className="font-bold text-slate-800 text-sm">Thư viện</h2>
           <span className="text-[11px] bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full font-medium">
-            Kéo thả / Bấm
+            {filtered.length} mẫu
           </span>
         </div>
         <p className="text-xs text-slate-600 mt-1">
-          Chọn khối bên dưới rồi kéo vào mô hình 3D, giống như chèn Shapes trong Word.
+          Kéo vào bản vẽ hoặc bấm để thêm.
         </p>
 
         <div className="relative mt-2.5">
@@ -116,7 +60,7 @@ export const ShapePalette: React.FC<ShapePaletteProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm cột, xà, mái, giường, WC..."
+            placeholder="Tìm cấu kiện…"
             className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
         </div>
@@ -162,17 +106,18 @@ export const ShapePalette: React.FC<ShapePaletteProps> = ({
           >
             {componentModels[item.type] && (
               <span className="absolute top-1.5 right-1.5 text-[9px] font-bold bg-violet-600 text-white px-1.5 py-0.5 rounded-full">
-                Spline
+                Tuỳ chỉnh
               </span>
             )}
-            <div className="w-11 h-11 rounded-lg bg-amber-100/80 text-amber-800 flex items-center justify-center group-hover:bg-amber-600 group-hover:text-white transition mb-1.5">
-              {renderShapeIcon(item.iconName)}
+            <div className="preview">
+              {images[item.type] && <img draggable={false} alt="" src={images[item.type]} />}
+              <Plus size={14}/>
             </div>
             <span className="text-xs font-semibold text-slate-800 leading-tight">
               {item.label}
             </span>
             <span className="text-[10px] text-slate-500 mt-0.5 line-clamp-2 leading-tight">
-              {item.shortDesc}
+              {[item.defaultSize.x,item.defaultSize.y,item.defaultSize.z].join(" × ")} m
             </span>
           </button>
         ))}

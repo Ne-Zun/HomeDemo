@@ -21,7 +21,11 @@ import {
   Camera,
   FolderOpen,
   Grid,
-  Hammer,
+  House,
+  AlignCenterHorizontal,
+  Ruler,
+  Lock,
+  Unlock,
   Magnet,
   MonitorPlay,
   Pencil,
@@ -55,7 +59,7 @@ export function App() {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch {
       // ignore storage errors
@@ -86,6 +90,9 @@ export function App() {
       return {};
     }
   );
+  const [guidesEnabled, setGuidesEnabled] = useState(true);
+  const [measuring, setMeasuring] = useState(false);
+  const [panel, setPanel] = useState<"library" | "details" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const viewportRef = useRef<Viewport3DHandle>(null);
@@ -115,6 +122,14 @@ export function App() {
     }
   }, [componentModels]);
 
+  const lockedTypes = new Set(parts.filter(p => p.locked && !p.customModel).map(p => p.type));
+  const confirmReplacement = () => !parts.some(p => p.locked) ||
+    window.confirm('Thiết kế có cấu kiện đã khóa. Thay thế toàn bộ thiết kế hiện tại?');
+
+  const toggleLock = useCallback((id: string) => {
+    setParts(prev => prev.map(p => p.id === id ? {...p, locked: !p.locked} : p));
+  }, []);
+
   const handleSetComponentModel = useCallback(
     (type: ComponentType, cfg: CustomModelConfig | null) => {
       setComponentModels((prev) => {
@@ -140,17 +155,20 @@ export function App() {
   }, []);
 
   const handleUndo = useCallback(() => {
-    setHistory((prev) => {
-      if (prev.length === 0) {
-        showToast('Không còn bước nào để hoàn tác');
-        return prev;
-      }
-      const last = prev[prev.length - 1];
-      setParts(last);
-      setSelectedId(null);
-      return prev.slice(0, -1);
+    const last = history[history.length-1];
+    if (!last) return showToast('Không còn bước nào để hoàn tác');
+    // Undo edits without unlocking, moving or removing protected parts.
+    const current = new Map(parts.map(p => [p.id,p]));
+    const restored = last.map(p => {
+      const existing = current.get(p.id);
+      if (!existing) return p;
+      return existing.locked ? existing : {...p, locked:existing.locked};
     });
-  }, [showToast]);
+    const previousIds = new Set(last.map(p => p.id));
+    setParts([...restored,...parts.filter(p => p.locked && !previousIds.has(p.id))]);
+    setHistory(prev => prev.slice(0,-1));
+    setSelectedId(null);
+  }, [history,parts,showToast]);
 
   const addPartAt = useCallback(
     (type: ComponentType, worldX = 0, worldZ = 0) => {
@@ -185,16 +203,16 @@ export function App() {
   );
 
   const handleMovePart = useCallback((id: string, x: number, z: number) => {
-    setParts((prev) =>
-      prev.map((p) =>
-        p.id === id ? { ...p, position: { ...p.position, x, z } } : p
-      )
-    );
-  }, []);
+    const part = parts.find(p => p.id === id);
+    if (!part || part.locked || (part.position.x === x && part.position.z === z)) return;
+    pushHistory(parts);
+    setParts(parts.map(p => p.id === id ? { ...p, position: { ...p.position, x, z } } : p));
+  }, [parts, pushHistory]);
 
   const handleUpdatePart = useCallback(
     (id: string, patch: Partial<HousePart>) => {
       setParts((prev) => {
+        if (prev.find(p => p.id === id)?.locked) return prev;
         pushHistory(prev);
         return prev.map((p) => (p.id === id ? { ...p, ...patch } : p));
       });
@@ -204,13 +222,14 @@ export function App() {
 
   const handleDeletePart = useCallback(
     (id: string) => {
+      if (parts.find(p => p.id === id)?.locked) return;
       setParts((prev) => {
         pushHistory(prev);
         return prev.filter((p) => p.id !== id);
       });
       setSelectedId((cur) => (cur === id ? null : cur));
     },
-    [pushHistory]
+    [parts, pushHistory]
   );
 
   const handleDuplicatePart = useCallback(
@@ -221,6 +240,7 @@ export function App() {
         pushHistory(prev);
         const clone: HousePart = {
           ...src,
+          locked: false,
           id: makeId(),
           name: `${src.name} (bản sao)`,
           position: {
@@ -245,7 +265,8 @@ export function App() {
         target?.tagName === 'INPUT' ||
         target?.tagName === 'TEXTAREA' ||
         target?.tagName === 'SELECT';
-      if (isInput) return;
+      if (isInput || splineModalOpen) return;
+      if (e.key === 'Escape') setMeasuring(false);
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -254,6 +275,17 @@ export function App() {
       }
 
       if (!selectedId || presentationMode) return;
+
+      if (e.key.toLowerCase() === 'l' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!e.repeat) toggleLock(selectedId);
+        return;
+      }
+      if (parts.find(p => p.id === selectedId)?.locked &&
+          ['Delete','Backspace','r','R','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        showToast('Đã khóa · Nhấn L để mở khóa');
+        return;
+      }
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
@@ -294,6 +326,7 @@ export function App() {
     parts,
     presentationMode,
     handleUndo,
+    toggleLock, splineModalOpen, showToast,
     handleDeletePart,
     handleUpdatePart,
     handleDuplicatePart,
@@ -301,7 +334,7 @@ export function App() {
   ]);
 
   const handleLoadTemplate = (tplId: string) => {
-    if (!tplId) return;
+    if (!tplId || !confirmReplacement()) return;
     if (tplId === 'empty') {
       pushHistory(parts);
       setParts([]);
@@ -344,6 +377,7 @@ export function App() {
           ? parsed
           : parsed.parts;
         if (!Array.isArray(loaded)) throw new Error('Invalid format');
+        if (!confirmReplacement()) return;
         pushHistory(parts);
         setParts(loaded);
         setSelectedId(null);
@@ -375,20 +409,8 @@ export function App() {
       <header className="h-14 shrink-0 bg-slate-900 text-white px-3 flex items-center justify-between gap-2 border-b border-slate-800 z-30">
         {/* Brand */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center shadow">
-            <Hammer className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="font-bold text-sm leading-tight tracking-tight flex items-center gap-1.5">
-              Mộc3D
-              <span className="hidden lg:inline-block text-[10px] font-semibold bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">
-                Nhà Gỗ
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-400 leading-tight hidden 2xl:block">
-              Kéo thả lắp ghép trực quan cho thợ mộc
-            </div>
-          </div>
+          <div className="logo"><House size={21}/></div>
+          <strong className="text-xl tracking-tight">Mộc3D</strong>
         </div>
 
         {/* Center Actions */}
@@ -407,7 +429,7 @@ export function App() {
                   className="bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer max-w-[115px]"
                 >
                   <option value="" disabled className="text-slate-900">
-                    Nhà mẫu / Làm mới...
+                    Nhà mẫu
                   </option>
                   {HOUSE_TEMPLATES.map((t) => (
                     <option key={t.id} value={t.id} className="text-slate-900">
@@ -460,7 +482,7 @@ export function App() {
                 title="Gắn model riêng từ app.spline.design cho từng loại cột, xà, mái, nội thất..."
               >
                 <Box className="w-3.5 h-3.5" />
-                <span>Model Spline</span>
+                <span>Model 3D</span>
                 {Object.keys(componentModels).length > 0 && (
                   <span className="ml-0.5 bg-white text-violet-700 text-[10px] px-1.5 rounded-full font-bold">
                     {Object.keys(componentModels).length}
@@ -480,14 +502,14 @@ export function App() {
 
               <button
                 onClick={() => {
-                  if (parts.length === 0) return;
+                  if (!parts.some(p => !p.locked)) return;
                   pushHistory(parts);
-                  setParts([]);
+                  setParts(parts.filter(p => p.locked));
                   setSelectedId(null);
-                  showToast('Đã xóa hết để làm mô hình mới');
+                  showToast(parts.some(p => p.locked) ? 'Đã giữ lại các cấu kiện khóa' : 'Đã xóa hết mặt bằng');
                 }}
                 className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-red-900/70 border border-slate-700 text-red-300 transition shrink-0 whitespace-nowrap"
-                title="Xóa hết mặt bằng"
+                title="Xóa các cấu kiện chưa khóa" disabled={!parts.some(p => !p.locked)}
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span className="hidden 2xl:inline">Xóa hết</span>
@@ -534,6 +556,7 @@ export function App() {
         {/* Homeowner Presentation Mode toggle */}
         <button
           onClick={() => {
+            setMeasuring(false);
             setPresentationMode((v) => !v);
             setSelectedId(null);
           }}
@@ -546,23 +569,23 @@ export function App() {
           {presentationMode ? (
             <>
               <Pencil className="w-3.5 h-3.5" />
-              Quay lại Lắp ghép
+              Chỉnh sửa
             </>
           ) : (
             <>
               <MonitorPlay className="w-3.5 h-3.5" />
-              Xem với Chủ nhà
+              Trình chiếu
             </>
           )}
         </button>
       </header>
 
       {/* Main workspace */}
-      <div className="flex-1 flex min-h-0 relative">
+      <div data-panel={panel} className="workspace flex-1 flex min-h-0 relative">
         {!presentationMode && (
           <ShapePalette
             componentModels={componentModels}
-            onAddPart={(type) => addPartAt(type, 0, 0)}
+            onAddPart={type => { addPartAt(type, 0, 0); setPanel(null); }}
           />
         )}
 
@@ -575,31 +598,37 @@ export function App() {
             selectedId={selectedId}
             roofMode={roofMode}
             section={section}
+            guidesEnabled={guidesEnabled}
+            measuring={measuring}
             gridStep={gridStep}
             showGrid={showGrid}
             presentationMode={presentationMode}
-            onSelectPart={setSelectedId}
+            onSelectPart={id => { setSelectedId(id); setPanel(id && !guidesEnabled ? "details" : null); }}
             onMovePart={handleMovePart}
             onDropNewPart={addPartAt}
           />
 
-          {/* Top-left subtle hint or toast (never overlapping) */}
-          <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 z-10 flex justify-center">
-            {toast ? (
-              <div className="bg-slate-900/95 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl shadow-lg">
-                {toast}
-              </div>
-            ) : presentationMode ? (
-              <div className="bg-blue-900/85 text-white text-xs px-3 py-1.5 rounded-xl shadow backdrop-blur">
-                <strong>Chế độ Trình bày Chủ nhà:</strong> Kéo chuột trái để xoay 3D • Cuộn để Zoom • Dùng thanh bên dưới để <em>Nhấc mái / Cắt mặt</em>.
-              </div>
-            ) : (
-              <div className="bg-white/85 text-slate-700 text-[11px] px-2.5 py-1 rounded-lg shadow-sm border border-slate-200/80 backdrop-blur truncate max-w-full">
-                Trái: <strong>Xoay 3D</strong> • Cuộn: <strong>Zoom</strong> • Phải: <strong>Dịch</strong> • Chọn khối rồi kéo: <strong>Dời</strong>
-              </div>
-            )}
+          <div className="stage-info">
+            {!presentationMode && <button onClick={() => setPanel(panel === 'library' ? null : 'library')}>Kho mẫu</button>}
+            {!presentationMode && <button className="measure-tool" aria-pressed={measuring}
+              onClick={() => { setMeasuring(!measuring); setSelectedId(null); setPanel(null); }}>
+              <Ruler size={16}/> {measuring ? 'Tắt đo' : 'Thước đo'}
+            </button>}
+            {!presentationMode && !measuring && <button className="measure-tool" aria-pressed={guidesEnabled}
+              title="Dóng tâm, mép và khoảng cách trên mặt bằng. Giữ Alt khi kéo để di chuyển tự do."
+              onClick={() => setGuidesEnabled(v=>!v)}>
+              <AlignCenterHorizontal size={16}/> Dóng hàng
+            </button>}
+            {selectedPart && !presentationMode && !measuring &&
+              <button className="measure-tool lock-tool" aria-pressed={!!selectedPart.locked}
+                title="Khóa hoặc mở khóa cấu kiện (L)" onClick={() => toggleLock(selectedPart.id)}>
+                {selectedPart.locked ? <Lock size={15}/> : <Unlock size={15}/>}
+                {selectedPart.locked ? 'Mở khóa' : 'Khóa'}
+              </button>}
+            <span>{parts.length} cấu kiện · {parts.reduce((n,p) => n + (p.type === 'floor' ? p.size.x*p.size.z : 0),0).toFixed(1)} m²</span>
+            {!presentationMode && <button onClick={() => setPanel(panel === 'details' ? null : 'details')}>{selectedPart ? 'Thuộc tính' : 'Chi tiết'}</button>}
           </div>
-
+          {toast && <div role="status" className="notice">{toast}</div>}
           <CameraSectionBar
             roofMode={roofMode}
             onChangeRoofMode={setRoofMode}
@@ -618,6 +647,7 @@ export function App() {
             selectedPart={selectedPart}
             componentModels={componentModels}
             onOpenSplineModal={() => setSplineModalOpen(true)}
+            onToggleLock={toggleLock}
             onUpdatePart={handleUpdatePart}
             onDeletePart={handleDeletePart}
             onDuplicatePart={handleDuplicatePart}
@@ -626,7 +656,9 @@ export function App() {
         )}
       </div>
 
+      <footer><span>● &nbsp; {presentationMode ? 'Trình chiếu' : 'Thiết kế 3D'}</span><span>Chuột trái · Xoay　 Chuột phải · Dịch　 Cuộn · Thu phóng</span><span>Đơn vị · mét</span></footer>
       <SplineLibraryModal
+        lockedTypes={lockedTypes}
         isOpen={splineModalOpen}
         componentModels={componentModels}
         onClose={() => setSplineModalOpen(false)}

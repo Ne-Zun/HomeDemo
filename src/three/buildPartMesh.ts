@@ -149,15 +149,47 @@ function buildGableRoof(
       group.add(ribB);
     }
   } else {
-    // Stepped tile courses along slope for depth
-    const courses = Math.max(4, Math.floor(slopeLen / 0.42));
-    for (let i = 1; i < courses; i++) {
-      const frac = i / courses;
-      const cz = frac * halfD;
-      const cy = h * (1 - frac) + 0.045;
-      addBox(group, w + 0.02, 0.03, 0.04, 0, cy, cz, ridgeMat);
-      addBox(group, w + 0.02, 0.03, 0.04, 0, cy, -cz, ridgeMat);
+    // Overlapping barrel tiles share one draw call across both pitches.
+    const cols = THREE.MathUtils.clamp(Math.round(w / .19), 2, 120);
+    const rows = THREE.MathUtils.clamp(Math.round(slopeLen / .29), 2, 60);
+    const pitch = w / cols;
+    const course = slopeLen / rows;
+    const tile = new THREE.CylinderGeometry(.39*pitch,.46*pitch,course*1.12,8,1,false,-Math.PI/2,Math.PI);
+    tile.rotateX(-Math.PI/2);
+    const clay = createSimpleMaterial('#ffffff', {roughness:.84, clippingPlanes});
+    const tiles = new THREE.InstancedMesh(tile, clay, 2*rows*cols);
+    const base = new THREE.Color((mainMat as THREE.MeshStandardMaterial).userData.baseColor);
+    let index = 0;
+    for (const side of [-1,1]) {
+      const pitchGroup = new THREE.Group();
+      pitchGroup.position.set(0,h,0);
+      pitchGroup.rotation.x = side*angle;
+      group.add(pitchGroup);
+      for (const sign of [-1,1]) {
+        addBox(pitchGroup,.13,.22,slopeLen+.18,sign*w/2,0,side*slopeLen/2,rafterMat);
+        addBox(pitchGroup,.15,.045,slopeLen+.2,sign*w/2,.115,side*slopeLen/2,ridgeMat);
+      }
+      addBox(pitchGroup,w,.16,.12,0,-.085,side*slopeLen,rafterMat);
+      for (let row=0; row<rows; row++) {
+        for (let col=0; col<cols; col++) {
+          const matrix = new THREE.Matrix4().makeRotationX(side*angle);
+          matrix.multiply(new THREE.Matrix4().makeTranslation((col+.5)*pitch-w/2,.047,side*(row+.5)*course));
+          matrix.elements[13] += h;
+          tiles.setMatrixAt(index,matrix);
+          tiles.setColorAt(index,base.clone().multiplyScalar(.78+.32*((index*37%101)/100)));
+          index++;
+        }
+      }
+      const x = side*(w/2-.145);
+      for(let j=-6;j<=6;j++) {
+        const height = h*(1-Math.abs(j)/7)*.9;
+        addBox(group,.06,height,.065,x,height/2,j*halfD/7,rafterMat);
+      }
+      addBox(group,.12,.14,d,x,.05,0,rafterMat);
+      addCylinder(group,.064,.12,.27,side*w/2,h+.12,0,ridgeMat);
     }
+    tiles.receiveShadow = tiles.castShadow = true;
+    group.add(tiles);
 
     // Gable end triangles (hồi mái)
     const gableShape = new THREE.Shape();
@@ -464,7 +496,20 @@ export function buildBuiltinPartMesh(
     }
 
     case 'floor': {
-      addBox(group, w, h, d, 0, h / 2, 0, mainMat);
+      const floral = part.material === 'floral';
+      const slab = addBox(group, w, h, d, 0, h / 2, 0,
+        floral ? getPartMaterial('concrete', clippingPlanes) : mainMat);
+      if (floral) {
+        // BoxGeometry group 2 is the upper face. Keep the slab edges concrete.
+        const uv = slab.geometry.getAttribute('uv');
+        const top = slab.geometry.groups[2];
+        const indices = slab.geometry.getIndex()!;
+        const vertices = new Set<number>();
+        for(let i=top.start;i<top.start+top.count;i++) vertices.add(indices.getX(i));
+        for (const i of vertices) uv.setXY(i,uv.getX(i)*w/.3,uv.getY(i)*d/.3);
+        const concrete = getPartMaterial('concrete', clippingPlanes);
+        slab.material = [concrete,concrete,mainMat,concrete,concrete,concrete];
+      }
       const trimMat = createSimpleMaterial('#64748b', {
         roughness: 0.8,
         clippingPlanes,
@@ -474,6 +519,13 @@ export function buildBuiltinPartMesh(
     }
 
     case 'stairs': {
+      if (h < 0.5) {
+        for (let i = 0; i < 3; i++) {
+          const depth = d * (3-i)/3;
+          addBox(group, w-i*w*.055, h/3, depth, 0, (i+.5)*h/3, (depth-d)/2, mainMat);
+        }
+        break;
+      }
       const steps = Math.max(4, Math.min(14, Math.round(h / 0.2)));
       const stepH = h / steps;
       const stepD = d / steps;
@@ -509,6 +561,10 @@ export function buildBuiltinPartMesh(
 
     case 'wall_plank': {
       addBox(group, w, h, d, 0, h / 2, 0, mainMat);
+      const trim = createSimpleMaterial('#59321f', {clippingPlanes});
+      for (const y of [.09,.29,.88,.96]) {
+        addBox(group,w,.064,d+.055,0,h*y,0,trim);
+      }
       const plankMat = createSimpleMaterial('#2a1810', {
         roughness: 0.9,
         transparent: true,
@@ -626,14 +682,15 @@ export function buildBuiltinPartMesh(
       addBox(group, w + 0.08, frameT, d * 1.15, 0, h - frameT / 2, 0, mainMat);
       addBox(group, w + 0.1, frameT * 1.1, d * 1.25, 0, frameT / 2, 0, mainMat);
 
-      const glassMat = createSimpleMaterial('#93c5fd', {
+      const glassMat = createSimpleMaterial('#344c4e', {
         roughness: 0.08,
         metalness: 0.12,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.92,
         clippingPlanes,
       });
-      addBox(group, w - frameT * 2, h - frameT * 2, 0.02, 0, h / 2, 0, glassMat);
+      addBox(group, w - frameT * 2, h - frameT * 2, 0.02, 0, h / 2, d*.37, glassMat);
+        for (const level of [.24,.76]) addBox(group,w,.045,.055,0,h*level,d*.52,mainMat);
 
       // Turned wooden balusters (con tiện cửa sổ)
       const bars = Math.max(3, Math.floor(w / 0.22));
@@ -646,7 +703,7 @@ export function buildBuiltinPartMesh(
           h - frameT * 2,
           bx,
           h / 2,
-          0,
+          d * .52,
           mainMat,
           10
         );
@@ -961,6 +1018,7 @@ export function buildBuiltinPartMesh(
     obj.userData.partId = part.id;
   });
   group.userData.partId = part.id;
+  group.userData.builtin = true;
 
   group.position.set(part.position.x, part.position.y, part.position.z);
   group.rotation.y = THREE.MathUtils.degToRad(part.rotationY);
@@ -988,4 +1046,16 @@ export function buildPartMesh(
     }
   }
   return buildBuiltinPartMesh(part, clippingPlanes);
+}
+
+export function releaseBuiltin(group: THREE.Object3D) {
+  if (!group.userData.builtin) return;
+  group.traverse(obj => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    obj.geometry.dispose();
+    if (obj instanceof THREE.InstancedMesh) obj.dispose();
+    for (const mat of [obj.material].flat()) {
+      if (!mat.userData.baseColor) mat.dispose();
+    }
+  });
 }

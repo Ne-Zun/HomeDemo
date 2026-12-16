@@ -7,21 +7,58 @@ const materialCache = new Map<string, THREE.MeshStandardMaterial>();
 
 function createPatternCanvas(
   baseHex: string,
-  pattern: 'wood' | 'steel' | 'concrete' | 'brick' | 'corrugated' | 'tile' | 'polo'
+  pattern: 'floral' | 'wood' | 'steel' | 'concrete' | 'brick' | 'corrugated' | 'tile' | 'polo'
 ): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
+  let seed = 71;
+  const noise = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, 256, 256);
 
-  if (pattern === 'wood') {
+  if (pattern === 'floral') {
+    // One seamless 30 cm tile, including a narrow grout joint.
+    ctx.fillStyle = '#aaa699';
+    ctx.fillRect(0,0,256,256);
+    ctx.fillStyle = '#f5e9ce';
+    ctx.fillRect(2,2,252,252);
+    ctx.translate(128,128);
+    const disk = (x:number,y:number,r:number,color:string) => {
+      ctx.beginPath();
+      ctx.arc(x,y,r,0,Math.PI*2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+    for (let i=0;i<4;i++) {
+      disk(126,126,70,baseHex);
+      disk(126,126,55,'#f5e9ce');
+      disk(126,126,42,'#bc693d');
+      disk(126,126,28,baseHex);
+      disk(60,60,10,'#ba733a');
+      ctx.rotate(Math.PI/2);
+    }
+    for(let i=0;i<8;i++) {
+      ctx.beginPath();
+      ctx.moveTo(0,0);
+      const length = i%2 ? 68 : 118;
+      ctx.bezierCurveTo(-38,-42,-26,-length+15,0,-length);
+      ctx.bezierCurveTo(26,-length+15,38,-42,0,0);
+      ctx.fillStyle = i%2 ? '#76a79a' : baseHex;
+      ctx.fill();
+      disk(0,-length*.7,6,'#f5e9ce');
+      ctx.rotate(Math.PI/4);
+    }
+    disk(0,0,29,'#f5e9ce');
+    disk(0,0,22,'#c47841');
+    disk(0,0,12,baseHex);
+  } else if (pattern === 'wood') {
     // Wood grain streaks and plank lines
-    for (let i = 0; i < 90; i++) {
-      const y = Math.random() * 256;
-      const h = 1 + Math.random() * 3;
+    for (let i = 0; i < 175; i++) {
+      const y = noise() * 256;
+      const h = 0.25 + noise() * 1.6;
       ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.09)' : 'rgba(255,230,190,0.07)';
       ctx.fillRect(0, y, 256, h);
     }
@@ -42,10 +79,10 @@ function createPatternCanvas(
     }
   } else if (pattern === 'concrete') {
     for (let i = 0; i < 900; i++) {
-      const x = Math.random() * 256;
-      const y = Math.random() * 256;
-      const r = 1 + Math.random() * 2;
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.09)' : 'rgba(255,255,255,0.08)';
+      const x = noise() * 256;
+      const y = noise() * 256;
+      const r = 1 + noise() * 2;
+      ctx.fillStyle = noise() > 0.5 ? 'rgba(0,0,0,0.09)' : 'rgba(255,255,255,0.08)';
       ctx.fillRect(x, y, r, r);
     }
   } else if (pattern === 'brick') {
@@ -114,7 +151,7 @@ function createPatternCanvas(
     // subtle cement grain
     for (let i = 0; i < 350; i++) {
       ctx.fillStyle = 'rgba(0,0,0,0.08)';
-      ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+      ctx.fillRect(noise() * 256, noise() * 256, 2, 2);
     }
   }
 
@@ -131,6 +168,7 @@ export function getMaterialTexture(matId: MaterialId): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   textureCache.set(matId, tex);
   return tex;
@@ -158,6 +196,7 @@ export function getPartMaterial(
     clippingPlanes,
     clipShadows: true,
   });
+  mat.userData.baseColor = def.color;
   materialCache.set(key, mat);
   return mat;
 }

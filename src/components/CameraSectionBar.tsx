@@ -53,7 +53,7 @@ export const CameraSectionBar: React.FC<CameraSectionBarProps> = ({
   const maxVal = section.mode === 'horizontal_top' ? 6.0 : 5.5;
 
   return (
-    <div className="pointer-events-none absolute inset-x-2 bottom-2.5 z-20 flex flex-col items-center gap-1.5">
+    <div className="dock pointer-events-none absolute inset-x-2 bottom-2.5 z-20 flex flex-col items-center gap-1.5">
       {/* Row 1: Tách mái & Mặt cắt */}
       <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200 shadow-lg rounded-xl px-2.5 py-1.5 max-w-full">
         {/* Tách mái nhà */}

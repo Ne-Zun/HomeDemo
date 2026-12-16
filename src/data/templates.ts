@@ -10,11 +10,12 @@ export const HOUSE_TEMPLATES: HouseTemplate[] = [
       {
         type: 'floor',
         name: 'Nền nhà chính',
-        material: 'concrete',
+        material: 'floral',
         position: { x: 0, y: 0, z: 0 },
         size: { x: 8.4, y: 0.2, z: 5.4 },
         rotationY: 0,
       },
+      { type: 'stairs', name: 'Tam cấp trước hiên', material: 'concrete', position: { x: 0, y: 0, z: 3.1 }, size: { x: 3, y: 0.2, z: 0.8 }, rotationY: 0 },
       // 8 cột tròn gỗ Lim
       { type: 'column_round', name: 'Cột cái trước trái', material: 'wood_lim', position: { x: -3.8, y: 0.2, z: 2.3 }, size: { x: 0.3, y: 3.0, z: 0.3 }, rotationY: 0 },
       { type: 'column_round', name: 'Cột giữa trước trái', material: 'wood_lim', position: { x: -1.3, y: 0.2, z: 2.3 }, size: { x: 0.3, y: 3.0, z: 0.3 }, rotationY: 0 },
@@ -45,7 +46,7 @@ export const HOUSE_TEMPLATES: HouseTemplate[] = [
       { type: 'wall_half', name: 'Vách ngăn phòng ngủ', material: 'wood_thong', position: { x: -1.3, y: 0.2, z: -0.4 }, size: { x: 3.6, y: 2.5, z: 0.12 }, rotationY: 90 },
 
       // Cửa đi & Cửa sổ
-      { type: 'door', name: 'Cửa chính 2 cánh', material: 'wood_huong', position: { x: 0, y: 0.2, z: 2.3 }, size: { x: 1.6, y: 2.3, z: 0.18 }, rotationY: 0 },
+      { type: 'door', name: 'Cửa chính 2 cánh', material: 'wood_huong', position: { x: 0, y: 0.2, z: 2.3 }, size: { x: 2.4, y: 2.9, z: 0.18 }, rotationY: 0 },
       { type: 'window', name: 'Cửa sổ trái', material: 'wood_huong', position: { x: -2.55, y: 1.0, z: 2.32 }, size: { x: 1.2, y: 1.2, z: 0.2 }, rotationY: 0 },
       { type: 'window', name: 'Cửa sổ phải', material: 'wood_huong', position: { x: 2.55, y: 1.0, z: 2.32 }, size: { x: 1.2, y: 1.2, z: 0.2 }, rotationY: 0 },
 

@@ -55,6 +55,10 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     metalness: 0.8,
     pattern: 'steel',
   },
+  floral: {
+    id: 'floral', label: 'Gạch hoa', group: 'Xây dựng',
+    color: '#23625e', roughness: 0.42, metalness: 0, pattern: 'floral',
+  },
   concrete: {
     id: 'concrete',
     label: 'Bê tông / Xi măng',

@@ -45,10 +45,10 @@ export const CATALOG_ITEMS: CatalogItem[] = [
   {
     type: 'floor',
     label: 'Sàn / Nền',
-    shortDesc: 'Sàn ván gỗ hoặc nền bê tông',
+    shortDesc: 'Sàn gạch hoa, gỗ hoặc bê tông',
     category: 'structure',
     defaultSize: { x: 4.2, y: 0.16, z: 4.2 },
-    defaultMaterial: 'wood_xoan',
+    defaultMaterial: 'floral',
     iconName: 'layers',
     snapHint: 'Làm nền tầng trệt hoặc gác lửng',
   },

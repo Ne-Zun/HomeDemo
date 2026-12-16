@@ -8,8 +8,9 @@ import {
   HousePart,
   SectionState,
 } from '../types/model';
-import { buildPartMesh } from '../three/buildPartMesh';
-import { snapDragXZ } from '../three/snapUtils';
+import { buildPartMesh, releaseBuiltin } from '../three/buildPartMesh';
+import { layoutGuides } from '../three/snapUtils';
+import { drawGuides } from '../three/drawGuides';
 
 export type RoofMode = 'normal' | 'lifted' | 'hidden';
 
@@ -25,6 +26,8 @@ interface Viewport3DProps {
   selectedId: string | null;
   roofMode: RoofMode;
   section: SectionState;
+  guidesEnabled: boolean;
+  measuring: boolean;
   gridStep: number;
   showGrid: boolean;
   presentationMode: boolean;
@@ -41,6 +44,8 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       selectedId,
       roofMode,
       section,
+      guidesEnabled,
+      measuring,
       gridStep,
       showGrid,
       presentationMode,
@@ -50,6 +55,17 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     },
     ref
   ) => {
+    const guideCanvas = useRef<HTMLCanvasElement>(null);
+    const guidesRef = useRef(guidesEnabled);
+    guidesRef.current = guidesEnabled;
+    const measureRef = useRef(false);
+    const points = useRef<THREE.Vector3[]>([]);
+    const overlay = useRef<SVGSVGElement>(null);
+    const readout = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      measureRef.current = measuring;
+      points.current = [];
+    }, [measuring, roofMode, section, parts]);
     const containerRef = useRef<HTMLDivElement>(null);
     const [isDraggingPart, setIsDraggingPart] = useState(false);
     const [dragOverCanvas, setDragOverCanvas] = useState(false);
@@ -121,7 +137,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     useImperativeHandle(ref, () => ({
       setCameraPreset: (preset: CameraPreset) => {
         const { center, radius } = getHouseCenterAndRadius();
-        const dist = radius * 1.45;
+        const dist = radius * 1.66;
         let offset = new THREE.Vector3(dist * 0.72, dist * 0.56, dist * 0.78);
 
         switch (preset) {
@@ -180,8 +196,9 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       if (!container) return;
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color('#dbeafe');
-      scene.fog = new THREE.Fog('#dbeafe', 28, 70);
+      scene.background = new THREE.Color('#f5f4ee');
+      const fog = new THREE.Fog('#f5f4ee', 19, 42);
+      scene.fog = fog;
       sceneRef.current = scene;
 
       const camera = new THREE.PerspectiveCamera(
@@ -190,7 +207,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         0.1,
         150
       );
-      camera.position.set(11.8, 8.8, 13.2);
+      camera.position.set(6.9, 7, 13.3);
       cameraRef.current = camera;
 
       const renderer = new THREE.WebGLRenderer({
@@ -200,7 +217,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.setSize(container.clientWidth, container.clientHeight);
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.localClippingEnabled = true;
       container.appendChild(renderer.domElement);
       rendererRef.current = renderer;
@@ -210,7 +227,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       controls.dampingFactor = 0.08;
       controls.maxDistance = 48;
       controls.minDistance = 2.2;
-      controls.target.set(0, 1.6, 0);
+      controls.target.set(0, 2, 0);
       controlsRef.current = controls;
 
       // Cancel preset flight if user grabs camera manually
@@ -219,13 +236,15 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       });
 
       // Warm daylight lighting
-      const hemiLight = new THREE.HemisphereLight('#ffffff', '#94a3b8', 0.85);
+      const hemiLight = new THREE.HemisphereLight('#ffffff', '#e6d7c9', 1.65);
       hemiLight.position.set(0, 20, 0);
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight('#fffbeb', 1.35);
-      sunLight.position.set(12, 18, 14);
+      const sunLight = new THREE.DirectionalLight('#fff1da', 2.12);
+      sunLight.position.set(-9, 16, 12);
       sunLight.castShadow = true;
+      sunLight.shadow.normalBias = .018;
+      sunLight.shadow.radius = 3;
       sunLight.shadow.mapSize.width = 2048;
       sunLight.shadow.mapSize.height = 2048;
       sunLight.shadow.camera.near = 1;
@@ -239,13 +258,13 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       scene.add(sunLight);
 
       const fillLight = new THREE.DirectionalLight('#e0f2fe', 0.45);
-      fillLight.position.set(-10, 8, -10);
+      fillLight.position.set(10, 8, -10);
       scene.add(fillLight);
 
       // Ground plane (yard)
       const groundGeo = new THREE.PlaneGeometry(60, 60);
       const groundMat = new THREE.MeshStandardMaterial({
-        color: '#cce3c8',
+        color: '#e4e5df',
         roughness: 0.95,
         metalness: 0,
       });
@@ -257,10 +276,10 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       groundMeshRef.current = groundMesh;
 
       // Grid helper (1m major squares, 24m x 24m)
-      const grid = new THREE.GridHelper(24, 24, '#64748b', '#94a3b8');
+      const grid = new THREE.GridHelper(24, 24, '#a6b4ac', '#b6c1ba');
       grid.position.y = 0.002;
       (grid.material as THREE.Material).transparent = true;
-      (grid.material as THREE.Material).opacity = 0.45;
+      (grid.material as THREE.Material).opacity = 0.32;
       scene.add(grid);
       gridHelperRef.current = grid;
 
@@ -290,6 +309,9 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       // Raycasting & direct canvas drag-to-move interaction
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
+      let preview: ReturnType<typeof layoutGuides> | null = null;
+      const visibleParts = () => roofModeRef.current === 'hidden'
+        ? partsRef.current.filter(p=>!p.isRoof) : partsRef.current;
       let draggingId: string | null = null;
       let dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
       let dragOffset = new THREE.Vector3();
@@ -302,12 +324,71 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       };
 
+      const ground = new THREE.Plane(new THREE.Vector3(0,1,0),0);
+      let startedOnCanvas = false;
+      let hover: THREE.Vector3 | null = null;
+      const pick = (e: PointerEvent) => {
+        updatePointer(e.clientX,e.clientY);
+        raycaster.setFromCamera(pointer,camera);
+        const hit = raycaster.intersectObjects(partsGroup.children,true).find(({point}) =>
+          activeClippingPlanesRef.current.every(p => p.distanceToPoint(point) >= -1e-5));
+        const pos = hit?.point ?? raycaster.ray.intersectPlane(ground,new THREE.Vector3());
+        if (!pos || e.shiftKey) return pos;
+        const part = partsRef.current.find(p => p.id === hit?.object.userData.partId);
+        if (!hit || part?.type === 'floor') {
+          // Snap to the drawing grid on horizontal surfaces, preserving elevation.
+          const step = gridStepRef.current;
+          for (const axis of ['x','z'] as const) {
+            const rounded = Math.round(pos[axis]/step)*step;
+            if (!part) pos[axis] = rounded;
+            else {
+              const rotated = Math.abs(part.rotationY % 180) === 90;
+              const extent = part.size[rotated ? (axis === 'x' ? 'z' : 'x') : axis]/2;
+              const delta = pos[axis] - part.position[axis];
+              pos[axis] = Math.abs(Math.abs(delta)-extent)<step/2
+                ? part.position[axis]+Math.sign(delta)*extent : rounded;
+            }
+          }
+        }
+        return pos;
+      };
+
+      const drawRuler = () => {
+        const svg = overlay.current;
+        const label = readout.current;
+        if (!svg || !label) return;
+        const [a,b] = points.current;
+        const end = b ?? hover;
+        const project = (p: THREE.Vector3) => {
+          const v = p.clone().project(camera);
+          return [(v.x+1)*container.clientWidth/2,(1-v.y)*container.clientHeight/2];
+        };
+        const start = a ?? end;
+        svg.style.visibility = start ? 'visible' : 'hidden';
+        if (start) {
+          const [x,y] = project(start);
+          const [u,v] = project(end ?? start);
+          const [line,first,last] = svg.children;
+          for (const [key,value] of Object.entries({x1:x,y1:y,x2:u,y2:v})) line.setAttribute(key,String(value));
+          first.setAttribute('cx',String(x)); first.setAttribute('cy',String(y));
+          last.setAttribute('cx',String(u)); last.setAttribute('cy',String(v));
+        }
+        const fmt = (n:number) => Math.abs(n).toFixed(3).replace('.',',');
+        const info = a && end
+          ? fmt(a.distanceTo(end))+' m   ·   X '+fmt(end.x-a.x)+'   Y '+fmt(end.y-a.y)+'   Z '+fmt(end.z-a.z)
+          : '';
+        const hint = b ? 'Bấm để đo lại' : a ? 'Chọn điểm cuối' : 'Chọn điểm đầu';
+        const msg = (info ? info+'\n' : '') + hint + ' · Shift để đo tự do';
+        if (label.textContent !== msg) label.textContent = msg;
+      };
+
       const onPointerDown = (e: PointerEvent) => {
         if (e.button !== 0) return;
+        startedOnCanvas = true;
         pointerDownPos = { x: e.clientX, y: e.clientY };
         didMoveDuringDrag = false;
 
-        if (presentationRef.current) return;
+        if (presentationRef.current || measureRef.current) return;
 
         updatePointer(e.clientX, e.clientY);
         raycaster.setFromCamera(pointer, camera);
@@ -343,12 +424,16 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       };
 
       const onPointerMove = (e: PointerEvent) => {
+        if (measureRef.current && e.target === renderer.domElement && !e.buttons) {
+          hover = pick(e);
+        }
         if (!draggingId) return;
         const distMoved = Math.hypot(
           e.clientX - pointerDownPos.x,
           e.clientY - pointerDownPos.y
         );
-        if (distMoved > 3) didMoveDuringDrag = true;
+        if (distMoved <= 3 && !didMoveDuringDrag) return;
+        didMoveDuringDrag = true;
 
         updatePointer(e.clientX, e.clientY);
         raycaster.setFromCamera(pointer, camera);
@@ -356,19 +441,25 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         if (raycaster.ray.intersectPlane(dragPlane, intersectPt)) {
           const rawX = intersectPt.x + dragOffset.x;
           const rawZ = intersectPt.z + dragOffset.z;
-          const snapped = snapDragXZ(
-            rawX,
-            rawZ,
-            draggingId,
-            partsRef.current,
-            gridStepRef.current
-          );
-          onMoveRef.current(draggingId, snapped.x, snapped.z);
+          const part = partsRef.current.find(p => p.id === draggingId);
+          if (!part || part.locked) return cancelDrag();
+          const metersPerPixel = 2*camera.position.distanceTo(intersectPt)
+            * Math.tan(THREE.MathUtils.degToRad(camera.fov/2))/Math.max(1,container.clientHeight);
+          preview = layoutGuides(part,visibleParts(),rawX,rawZ,gridStepRef.current,
+            THREE.MathUtils.clamp(metersPerPixel*7,.015,.2),!e.altKey,guidesRef.current);
+          if (e.altKey) {
+            preview.x = Math.round(rawX*1000)/1000;
+            preview.z = Math.round(rawZ*1000)/1000;
+          }
         }
       };
 
       const onPointerUp = (e: PointerEvent) => {
+        if (!startedOnCanvas || e.button !== 0) return;
+        startedOnCanvas = false;
         if (draggingId) {
+          if (preview) onMoveRef.current(draggingId,preview.x,preview.z);
+          preview = null;
           draggingId = null;
           setIsDraggingPart(false);
           controls.enabled = true;
@@ -381,6 +472,15 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         );
         if (distMoved > 5 || e.button !== 0) return;
 
+        if (measureRef.current) {
+          const point = pick(e);
+          if (point) {
+            if (points.current.length === 2) points.current = [];
+            points.current.push(point);
+            hover = null;
+          }
+          return;
+        }
         // Click selection
         updatePointer(e.clientX, e.clientY);
         raycaster.setFromCamera(pointer, camera);
@@ -399,12 +499,31 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
 
+      const cancelDrag = () => {
+        const obj = partsGroup.children.find(c=>c.userData.partId===draggingId);
+        const part = partsRef.current.find(p=>p.id===draggingId);
+        if (obj && part) {
+          obj.position.x=part.position.x;
+          obj.position.z=part.position.z;
+          selectionBoxRef.current?.update();
+        }
+        preview = null;
+        draggingId = null;
+        startedOnCanvas = false;
+        controls.enabled = true;
+        setIsDraggingPart(false);
+      };
+      window.addEventListener('blur',cancelDrag);
+      window.addEventListener('pointercancel',cancelDrag);
+
       // Resize observer
       const resizeObserver = new ResizeObserver(() => {
         if (!container) return;
         const w = container.clientWidth;
         const h = Math.max(1, container.clientHeight);
         camera.aspect = w / h;
+        camera.setViewOffset(w,h,0, Math.min(42,h*.065),w,h);
+        camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(.40/Math.min(1, Math.max(.25,camera.aspect))));
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
       });
@@ -429,6 +548,8 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         controls.update();
 
         // Hide opaque ground & grid when looking from underneath so bottom view is crystal clear
+        fog.near = Math.max(19,camera.position.distanceTo(controls.target)*1.35);
+        fog.far = fog.near+23;
         const aboveGround = camera.position.y >= -0.05;
         if (groundMeshRef.current) {
           groundMeshRef.current.visible = aboveGround;
@@ -438,12 +559,32 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             aboveGround && showGridRef.current && !presentationRef.current;
         }
 
+        const selected = partsRef.current.find(p=>p.id===selectedIdRef.current);
+        if (selected && (draggingId || guideCanvas.current)) {
+          const obj = partsGroup.children.find(child=>child.userData.partId===selected.id);
+          if (preview && selected.locked) cancelDrag();
+          if (obj && preview) {
+            obj.position.x=preview.x;
+            obj.position.z=preview.z;
+            selectionBoxRef.current?.update();
+          }
+          if (guideCanvas.current) {
+            const layout = preview ?? layoutGuides(selected,visibleParts(),
+              selected.position.x,selected.position.z,0,0,false);
+            drawGuides(guideCanvas.current,camera,obj ? layout.guides : [],
+              selected.position.y+(selected.isRoof && roofModeRef.current==='lifted'?2.6:0)+.015);
+          }
+        }
+        if (measureRef.current) drawRuler();
+        else hover = null;
         renderer.render(scene, camera);
       };
       animate();
 
       return () => {
         cancelAnimationFrame(rafId);
+        window.removeEventListener('blur',cancelDrag);
+        window.removeEventListener('pointercancel',cancelDrag);
         resizeObserver.disconnect();
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointermove', onPointerMove);
@@ -533,6 +674,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       // Clear previous meshes
       while (partsGroup.children.length > 0) {
         const child = partsGroup.children[0];
+        releaseBuiltin(child);
         partsGroup.remove(child);
       }
       while (roofGuideGroup.children.length > 0) {
@@ -583,7 +725,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         partsGroup.add(meshGroup);
 
         if (part.id === selectedId && !presentationMode) {
-          const boxHelper = new THREE.BoxHelper(meshGroup, '#f59e0b');
+          const boxHelper = new THREE.BoxHelper(meshGroup, part.locked ? '#0e7490' : '#f59e0b');
           scene.add(boxHelper);
           selectionBoxRef.current = boxHelper;
         }
@@ -638,6 +780,17 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           isDraggingPart ? 'cursor-grabbing' : 'cursor-grab'
         } ${dragOverCanvas ? 'ring-4 ring-inset ring-amber-400' : ''}`}
       >
+        {guidesEnabled && selectedId && !measuring && !presentationMode && <>
+          <canvas ref={guideCanvas} className="guide-canvas" aria-hidden="true" />
+          <div className="guide-key"><b>┄</b> Dóng hàng　<strong>＝</strong> Cách đều　·　Alt + kéo tự do</div>
+        </>}
+        {measuring && <>
+          <svg ref={overlay} className="ruler-overlay" width="100%" height="100%">
+            <line stroke="#e97723" strokeWidth="3" />
+            <circle r="5" /><circle r="5" />
+          </svg>
+          <div ref={readout} className="ruler-result" />
+        </>}
         {dragOverCanvas && (
           <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-20 rounded-full bg-amber-600/95 px-4 py-1.5 text-sm font-medium text-white shadow-lg">
             Thả vào mô hình để lắp ghép khối này
