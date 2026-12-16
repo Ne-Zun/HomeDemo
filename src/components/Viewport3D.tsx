@@ -175,7 +175,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         const controls = controlsRef.current;
         if (!camera || !controls) return;
         const dir = camera.position.clone().sub(controls.target);
-        const newLen = THREE.MathUtils.clamp(dir.length() * factor, 2.5, 45);
+        const newLen = THREE.MathUtils.clamp(dir.length() * factor, controls.minDistance, controls.maxDistance);
         dir.setLength(newLen);
         camera.position.copy(controls.target).add(dir);
         controls.update();
@@ -205,7 +205,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         45,
         container.clientWidth / Math.max(1, container.clientHeight),
         0.1,
-        150
+        260
       );
       camera.position.set(6.9, 7, 13.3);
       cameraRef.current = camera;
@@ -238,7 +238,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
-      controls.maxDistance = 48;
+      controls.maxDistance = 160;
       controls.minDistance = 2.2;
       controls.target.set(0, 2, 0);
       controlsRef.current = controls;
@@ -288,8 +288,8 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       scene.add(groundMesh);
       groundMeshRef.current = groundMesh;
 
-      // Grid helper (1m major squares, 24m x 24m)
-      const grid = new THREE.GridHelper(24, 24, '#a6b4ac', '#b6c1ba');
+      // Keep one-metre spacing across the full floor and its margins.
+      const grid = new THREE.GridHelper(60, 60, '#a6b4ac', '#b6c1ba');
       grid.position.y = 0.002;
       (grid.material as THREE.Material).transparent = true;
       (grid.material as THREE.Material).opacity = 0.32;

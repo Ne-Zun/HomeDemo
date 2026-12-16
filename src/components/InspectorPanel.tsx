@@ -151,8 +151,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     );
   }
 
+  const maxSize = (axis: keyof Vec3) =>
+    selectedPart.type === 'floor' && axis !== 'y' ? 50 : 20;
   const updateSize = (axis: keyof Vec3, val: number) => {
-    const clamped = Math.max(0.08, Math.min(20, Math.round(val * 100) / 100));
+    const clamped = Math.max(0.08, Math.min(maxSize(axis), Math.round(val * 100) / 100));
+    if (clamped === selectedPart.size[axis]) return;
     onUpdatePart(selectedPart.id, {
       size: { ...selectedPart.size, [axis]: clamped },
     });
@@ -278,12 +281,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 type="number"
                 step="0.1"
                 min="0.08"
-                max="20"
+                aria-label={label}
+                max={maxSize(axis)}
                 value={selectedPart.size[axis]}
                 onChange={(e) => updateSize(axis, parseFloat(e.target.value) || 0.2)}
                 className="w-16 text-center py-1 text-xs font-semibold border border-slate-300 rounded-md"
               />
               <button
+                disabled={selectedPart.size[axis] >= maxSize(axis)}
                 onClick={() => updateSize(axis, selectedPart.size[axis] + 0.1)}
                 className="w-7 h-7 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-200 font-bold text-slate-700 text-sm"
               >
