@@ -22,6 +22,7 @@ import {
   FolderOpen,
   Grid,
   House,
+  Menu, X, RotateCw, Layers, SlidersHorizontal, View, PanelsTopLeft,
   AlignCenterHorizontal,
   Ruler,
   Lock,
@@ -92,7 +93,21 @@ export function App() {
   );
   const [guidesEnabled, setGuidesEnabled] = useState(true);
   const [measuring, setMeasuring] = useState(false);
-  const [panel, setPanel] = useState<"library" | "details" | null>(null);
+  type Panel = 'library' | 'details' | 'menu' | 'view' | 'tools';
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [sideways, setSideways] = useState(false);
+  const togglePanel = (name: Panel) => setPanel(prev => prev === name ? null : name);
+  useEffect(() => {
+    const portrait = window.matchMedia('(orientation: portrait)');
+    const desktop = window.matchMedia('(min-width: 1101px) and (min-height: 561px)');
+    const resetLayout = () => { setSideways(false); setPanel(null); };
+    portrait.addEventListener('change', resetLayout);
+    desktop.addEventListener('change', resetLayout);
+    return () => {
+      portrait.removeEventListener('change', resetLayout);
+      desktop.removeEventListener('change', resetLayout);
+    };
+  }, []);
   const [toast, setToast] = useState<string | null>(null);
 
   const viewportRef = useRef<Viewport3DHandle>(null);
@@ -266,7 +281,7 @@ export function App() {
         target?.tagName === 'TEXTAREA' ||
         target?.tagName === 'SELECT';
       if (isInput || splineModalOpen) return;
-      if (e.key === 'Escape') setMeasuring(false);
+      if (e.key === 'Escape') { setMeasuring(false); setPanel(null); }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -404,7 +419,7 @@ export function App() {
   const selectedPart = parts.find((p) => p.id === selectedId) ?? null;
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-100">
+    <div data-open={panel} data-sideways={sideways} className="editor h-screen w-screen flex flex-col overflow-hidden bg-slate-100">
       {/* Top Toolbar */}
       <header className="h-14 shrink-0 bg-slate-900 text-white px-3 flex items-center justify-between gap-2 border-b border-slate-800 z-30">
         {/* Brand */}
@@ -414,7 +429,8 @@ export function App() {
         </div>
 
         {/* Center Actions */}
-        <div className="flex items-center gap-1 py-1 whitespace-nowrap min-w-0">
+        <div className="file-actions flex items-center gap-1 py-1 whitespace-nowrap min-w-0"
+          onClick={e => { if ((e.target as Element).closest('button')) setPanel(null); }}>
           {!presentationMode && (
             <>
               {/* Templates */}
@@ -423,6 +439,7 @@ export function App() {
                 <select
                   defaultValue=""
                   onChange={(e) => {
+                    setPanel(null);
                     handleLoadTemplate(e.target.value);
                     e.target.value = '';
                   }}
@@ -512,7 +529,7 @@ export function App() {
                 title="Xóa các cấu kiện chưa khóa" disabled={!parts.some(p => !p.locked)}
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span className="hidden 2xl:inline">Xóa hết</span>
+                <span className="hidden 2xl:inline">Xóa khối mở</span>
               </button>
             </>
           )}
@@ -553,10 +570,18 @@ export function App() {
           </button>
         </div>
 
+        <button className="compact-only menu-toggle" aria-label="Menu công cụ" aria-expanded={panel==='menu'}
+          onClick={() => togglePanel('menu')}>{panel==='menu' ? <X/> : <Menu/>}</button>
+        <button className="compact-only turn-screen" aria-pressed={sideways}
+          aria-label={sideways ? 'Xem dọc' : 'Xem ngang'}
+          onClick={() => { setPanel(null); setSideways(v=>!v); }}>
+          <RotateCw/> {sideways ? 'Dọc' : 'Ngang'}
+        </button>
         {/* Homeowner Presentation Mode toggle */}
         <button
           onClick={() => {
             setMeasuring(false);
+            setPanel(null);
             setPresentationMode((v) => !v);
             setSelectedId(null);
           }}
@@ -580,6 +605,7 @@ export function App() {
         </button>
       </header>
 
+      {panel && <button className="compact-only shade" aria-label="Đóng bảng" onClick={() => setPanel(null)} />}
       {/* Main workspace */}
       <div data-panel={panel} className="workspace flex-1 flex min-h-0 relative">
         {!presentationMode && (
@@ -603,40 +629,37 @@ export function App() {
             gridStep={gridStep}
             showGrid={showGrid}
             presentationMode={presentationMode}
-            onSelectPart={id => { setSelectedId(id); setPanel(id && !guidesEnabled ? "details" : null); }}
+            onSelectPart={id => { setSelectedId(id); setPanel(null); }}
             onMovePart={handleMovePart}
             onDropNewPart={addPartAt}
           />
 
           <div className="stage-info">
-            {!presentationMode && <button onClick={() => setPanel(panel === 'library' ? null : 'library')}>Kho mẫu</button>}
             {!presentationMode && <button className="measure-tool" aria-pressed={measuring}
               onClick={() => { setMeasuring(!measuring); setSelectedId(null); setPanel(null); }}>
               <Ruler size={16}/> {measuring ? 'Tắt đo' : 'Thước đo'}
             </button>}
             {!presentationMode && !measuring && <button className="measure-tool" aria-pressed={guidesEnabled}
               title="Dóng tâm, mép và khoảng cách trên mặt bằng. Giữ Alt khi kéo để di chuyển tự do."
-              onClick={() => setGuidesEnabled(v=>!v)}>
+              onClick={() => {setGuidesEnabled(v=>!v); setPanel(null);}}>
               <AlignCenterHorizontal size={16}/> Dóng hàng
             </button>}
             {selectedPart && !presentationMode && !measuring &&
               <button className="measure-tool lock-tool" aria-pressed={!!selectedPart.locked}
-                title="Khóa hoặc mở khóa cấu kiện (L)" onClick={() => toggleLock(selectedPart.id)}>
+                title="Khóa hoặc mở khóa cấu kiện (L)" onClick={() => {toggleLock(selectedPart.id);setPanel(null);}}>
                 {selectedPart.locked ? <Lock size={15}/> : <Unlock size={15}/>}
                 {selectedPart.locked ? 'Mở khóa' : 'Khóa'}
               </button>}
             <span>{parts.length} cấu kiện · {parts.reduce((n,p) => n + (p.type === 'floor' ? p.size.x*p.size.z : 0),0).toFixed(1)} m²</span>
-            {!presentationMode && <button onClick={() => setPanel(panel === 'details' ? null : 'details')}>{selectedPart ? 'Thuộc tính' : 'Chi tiết'}</button>}
           </div>
+          {measuring && <button className="compact-only stop-ruler" onClick={() => setMeasuring(false)}>Tắt đo <X size={15}/></button>}
           {toast && <div role="status" className="notice">{toast}</div>}
           <CameraSectionBar
             roofMode={roofMode}
             onChangeRoofMode={setRoofMode}
             section={section}
             onChangeSection={setSection}
-            onSelectCamera={(preset: CameraPreset) =>
-              viewportRef.current?.setCameraPreset(preset)
-            }
+            onSelectCamera={(preset: CameraPreset) => { setPanel(null); viewportRef.current?.setCameraPreset(preset); }}
             onZoom={(factor) => viewportRef.current?.zoomBy(factor)}
           />
         </main>
@@ -646,7 +669,7 @@ export function App() {
             parts={parts}
             selectedPart={selectedPart}
             componentModels={componentModels}
-            onOpenSplineModal={() => setSplineModalOpen(true)}
+            onOpenSplineModal={() => {setPanel(null);setSplineModalOpen(true);}}
             onToggleLock={toggleLock}
             onUpdatePart={handleUpdatePart}
             onDeletePart={handleDeletePart}
@@ -656,6 +679,16 @@ export function App() {
         )}
       </div>
 
+      <nav className="compact-only mobile-nav" aria-label="Thanh công cụ">
+        {!presentationMode && <>
+          <button aria-expanded={panel==='library'} onClick={()=>togglePanel('library')}><Layers/>Thư viện</button>
+          <button aria-expanded={panel==='tools'} onClick={()=>togglePanel('tools')}><SlidersHorizontal/>Căn chỉnh</button>
+        </>}
+        <button aria-expanded={panel==='view'} onClick={()=>togglePanel('view')}><View/>Góc nhìn</button>
+        {!presentationMode && <button aria-expanded={panel==='details'} onClick={()=>togglePanel('details')}>
+          {selectedPart?.locked ? <Lock/> : <PanelsTopLeft/>}{selectedPart ? 'Thuộc tính' : 'Chi tiết'}
+        </button>}
+      </nav>
       <footer><span>● &nbsp; {presentationMode ? 'Trình chiếu' : 'Thiết kế 3D'}</span><span>Chuột trái · Xoay　 Chuột phải · Dịch　 Cuộn · Thu phóng</span><span>Đơn vị · mét</span></footer>
       <SplineLibraryModal
         lockedTypes={lockedTypes}

@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import SplineLoader from '@splinetool/loader';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CustomModelConfig, HousePart } from '../types/model';
 import { loadModelBuffer } from '../utils/idbModels';
 import { getPartMaterial } from './textures';
@@ -13,8 +11,7 @@ interface CachedEntry {
 }
 
 const cache = new Map<string, CachedEntry>();
-const splineLoader = new SplineLoader();
-const gltfLoader = new GLTFLoader();
+
 
 function getCacheKey(cfg: CustomModelConfig): string {
   return `${cfg.sourceType}:${cfg.format}:${cfg.source}`;
@@ -36,31 +33,22 @@ function removeCamerasAndLights(root: THREE.Object3D) {
 async function fetchAndParseModel(cfg: CustomModelConfig): Promise<THREE.Object3D> {
   let root: THREE.Object3D;
 
-  if (cfg.sourceType === 'idb') {
-    const buf = await loadModelBuffer(cfg.source);
-    if (!buf) {
-      throw new Error('Không tìm thấy file model đã lưu trong bộ nhớ trình duyệt.');
-    }
-    if (cfg.format === 'splinecode') {
-      root = await splineLoader.parse(buf);
-    } else {
-      const gltf = await gltfLoader.parseAsync(buf, '');
-      root = gltf.scene;
-    }
+  const buffer = cfg.sourceType === 'idb' ? await loadModelBuffer(cfg.source) : null;
+  if (cfg.sourceType === 'idb' && !buffer) {
+    throw new Error('Không tìm thấy file model đã lưu trong bộ nhớ trình duyệt.');
+  }
+  if (cfg.format === 'splinecode') {
+    const { default: SplineLoader } = await import('@splinetool/loader');
+    const loader = new SplineLoader();
+    root = buffer ? await loader.parse(buffer)
+      : await new Promise<THREE.Object3D>((resolve,reject) => {
+          loader.load(cfg.source, resolve, undefined, reject);
+        });
   } else {
-    if (cfg.format === 'splinecode') {
-      root = await new Promise<THREE.Object3D>((resolve, reject) => {
-        splineLoader.load(
-          cfg.source,
-          (scene) => resolve(scene),
-          undefined,
-          (err) => reject(err)
-        );
-      });
-    } else {
-      const gltf = await gltfLoader.loadAsync(cfg.source);
-      root = gltf.scene;
-    }
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+    const loader = new GLTFLoader();
+    const gltf = buffer ? await loader.parseAsync(buffer, '') : await loader.loadAsync(cfg.source);
+    root = gltf.scene;
   }
 
   removeCamerasAndLights(root);

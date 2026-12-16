@@ -147,7 +147,7 @@ export const SplineLibraryModal: React.FC<SplineLibraryModalProps> = ({
   const activeCount = Object.keys(componentModels).length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="model-dialog fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-3">
@@ -179,7 +179,7 @@ export const SplineLibraryModal: React.FC<SplineLibraryModalProps> = ({
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
             <button
-              onClick={onClose}
+              aria-label="Đóng thư viện model" onClick={onClose}
               className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white"
             >
               <X className="w-5 h-5" />

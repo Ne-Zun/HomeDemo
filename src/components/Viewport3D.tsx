@@ -222,6 +222,19 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       container.appendChild(renderer.domElement);
       rendererRef.current = renderer;
 
+      const canvas = renderer.domElement;
+      // OrbitControls reads client coordinates for mouse and page coordinates for touch.
+      // Map both into the editor's local axes before controls and picking see the event.
+      const sideways = () => !!container.closest('[data-sideways="true"]');
+      const remapPointer = (event: PointerEvent) => {
+        if (!sideways()) return;
+        const x = event.clientY, y = window.innerWidth - event.clientX;
+        Object.defineProperties(event, {
+          clientX: {value:x}, clientY: {value:y}, pageX: {value:x}, pageY: {value:y}
+        });
+      };
+      const pointerEvents = ['pointerdown','pointermove','pointerup'] as const;
+      for (const name of pointerEvents) canvas.addEventListener(name,remapPointer,true);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
@@ -320,6 +333,11 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
 
       const updatePointer = (clientX: number, clientY: number) => {
         const rect = renderer.domElement.getBoundingClientRect();
+        if (sideways()) {
+          pointer.set(2*(clientX-rect.top)/rect.height-1,
+            1-2*(clientY-window.innerWidth+rect.right)/rect.width);
+          return;
+        }
         pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
         pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       };
@@ -378,12 +396,14 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           ? fmt(a.distanceTo(end))+' m   ·   X '+fmt(end.x-a.x)+'   Y '+fmt(end.y-a.y)+'   Z '+fmt(end.z-a.z)
           : '';
         const hint = b ? 'Bấm để đo lại' : a ? 'Chọn điểm cuối' : 'Chọn điểm đầu';
-        const msg = (info ? info+'\n' : '') + hint + ' · Shift để đo tự do';
+        const msg = (info ? info+'\n' : '') + hint + (navigator.maxTouchPoints ? '' : ' · Shift để đo tự do');
         if (label.textContent !== msg) label.textContent = msg;
       };
 
       const onPointerDown = (e: PointerEvent) => {
         if (e.button !== 0) return;
+        if (!e.isPrimary) { cancelDrag(); return; }
+        if (e.pointerType === 'touch') canvas.setPointerCapture(e.pointerId);
         startedOnCanvas = true;
         pointerDownPos = { x: e.clientX, y: e.clientY };
         didMoveDuringDrag = false;
@@ -522,7 +542,8 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         const w = container.clientWidth;
         const h = Math.max(1, container.clientHeight);
         camera.aspect = w / h;
-        camera.setViewOffset(w,h,0, Math.min(42,h*.065),w,h);
+        const compact = window.matchMedia('(max-width:1100px),(max-height:560px)').matches;
+        camera.setViewOffset(w,h,0,compact ? 0 : Math.min(42,h*.065),w,h);
         camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(.40/Math.min(1, Math.max(.25,camera.aspect))));
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
@@ -589,6 +610,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
+        for (const name of pointerEvents) canvas.removeEventListener(name,remapPointer,true);
         controls.dispose();
         renderer.dispose();
         if (renderer.domElement.parentNode === container) {
@@ -757,6 +779,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         -((e.clientY - rect.top) / rect.height) * 2 + 1
       );
 
+      if (containerRef.current?.closest('[data-sideways="true"]')) ndc.set(-ndc.y,ndc.x);
       const raycaster = new THREE.Raycaster();
       raycaster.setFromCamera(ndc, cameraRef.current);
 

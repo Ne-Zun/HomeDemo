@@ -21,10 +21,17 @@ export const ShapePalette: React.FC<ShapePaletteProps> = ({
   const [activeCat, setActiveCat] = useState<'all' | ComponentCategory>('all');
   const [search, setSearch] = useState('');
 
+  const palette = React.useRef<HTMLElement>(null);
   const [images, setImages] = useState<Record<string,string>>({});
   useEffect(() => {
-    const id = requestAnimationFrame(() => setImages(renderCatalog()));
-    return () => cancelAnimationFrame(id);
+    if (!palette.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      setImages(renderCatalog());
+    });
+    observer.observe(palette.current);
+    return () => observer.disconnect();
   }, []);
   const filtered = CATALOG_ITEMS.filter((item) => {
     const matchCat = activeCat === 'all' || item.category === activeCat;
@@ -42,7 +49,7 @@ export const ShapePalette: React.FC<ShapePaletteProps> = ({
   };
 
   return (
-    <aside className="w-60 lg:w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col h-full">
+    <aside ref={palette} className="w-60 lg:w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col h-full">
       <div className="p-3 border-b border-slate-200 bg-amber-50/70">
         <div className="flex items-center justify-between">
           <h2 className="font-bold text-slate-800 text-sm">Thư viện</h2>
